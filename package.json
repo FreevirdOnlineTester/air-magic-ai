@@ -1,0 +1,28 @@
+{
+  "name": "air-magic-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Live webcam AI Magic Air-Canvas with hand gestures, eye/gaze reactions, and smooth glowing drawing",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "postinstall": "node scripts/copy-wasm.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "lucide-react": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.6"
+  }
+}
