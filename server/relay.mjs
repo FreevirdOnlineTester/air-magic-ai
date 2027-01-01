@@ -158,7 +158,7 @@ async function callGeminiVision({ apiKey, model, imageDataUrl, strokesSummary, e
     });
   }
 
-  const fallbackModels = [model, 'gemini-flash-latest', 'gemini-2.5-flash'].filter(
+  const fallbackModels = [model, 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter(
     (m, i, arr) => m && arr.indexOf(m) === i,
   );
 
@@ -175,8 +175,8 @@ async function callGeminiVision({ apiKey, model, imageDataUrl, strokesSummary, e
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: 'user', parts }],
         generationConfig: {
-          temperature: 0.9,
-          maxOutputTokens: 220,
+          temperature: 0.85,
+          maxOutputTokens: 768,
           responseMimeType: 'application/json',
         },
       }),
@@ -186,6 +186,7 @@ async function callGeminiVision({ apiKey, model, imageDataUrl, strokesSummary, e
       const payload = await res.json();
       const text =
         payload?.candidates?.[0]?.content?.parts
+          ?.filter((p) => !p.thought)
           ?.map((p) => p.text || '')
           .join('')
           .trim() || '';
@@ -199,10 +200,15 @@ async function callGeminiVision({ apiKey, model, imageDataUrl, strokesSummary, e
           suggestedPresetId: String(parsed.suggestedPresetId || ''),
         };
       }
+      // Never leak truncated raw JSON into the UI bubble
+      if (!text || text.trim().startsWith('{')) {
+        lastError = `Gemini (${candidateModel}) returned incomplete JSON`;
+        continue;
+      }
       return {
         modelUsed: candidateModel,
         shapeGuess: 'Live Reaction',
-        comment: text.slice(0, 280) || 'Mast vibe hai bro! Ek aur stroke draw karo.',
+        comment: text.slice(0, 280),
         vibeEmoji: '✨',
         suggestedPresetId: '',
       };
@@ -233,7 +239,7 @@ async function callGeminiScanObject({ apiKey, model, imageDataUrl }) {
     'If no clear object is being shown, return {"name":"None","category":"","funNote":"Camera ke saamne koi object dikhao!","color":"cyan","x":0.5,"y":0.45}.',
   ].join('\n');
 
-  const fallbackModels = [model, 'gemini-flash-latest', 'gemini-2.5-flash'].filter(
+  const fallbackModels = [model, 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter(
     (m, i, arr) => m && arr.indexOf(m) === i,
   );
 
@@ -258,7 +264,7 @@ async function callGeminiScanObject({ apiKey, model, imageDataUrl }) {
         ],
         generationConfig: {
           temperature: 0.25,
-          maxOutputTokens: 160,
+          maxOutputTokens: 640,
           responseMimeType: 'application/json',
         },
       }),
@@ -268,10 +274,15 @@ async function callGeminiScanObject({ apiKey, model, imageDataUrl }) {
       const payload = await res.json();
       const text =
         payload?.candidates?.[0]?.content?.parts
+          ?.filter((p) => !p.thought)
           ?.map((p) => p.text || '')
           .join('')
           .trim() || '';
-      const parsed = extractJsonObject(text) || {};
+      const parsed = extractJsonObject(text);
+      if (!parsed) {
+        lastError = `Scan (${candidateModel}) returned incomplete JSON`;
+        continue;
+      }
       return {
         modelUsed: candidateModel,
         name: String(parsed.name || 'Object').slice(0, 32),
@@ -412,9 +423,11 @@ export function attachGeminiRelay(viteServer) {
     apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || diskEnv.GEMINI_API_KEY || '',
     visionModel:
       process.env.GEMINI_VISION_MODEL ||
-      (diskEnv.GEMINI_VISION_MODEL && diskEnv.GEMINI_VISION_MODEL !== 'gemini-3.8-flash'
+      (diskEnv.GEMINI_VISION_MODEL &&
+      diskEnv.GEMINI_VISION_MODEL !== 'gemini-3.8-flash' &&
+      diskEnv.GEMINI_VISION_MODEL !== 'gemini-flash-latest'
         ? diskEnv.GEMINI_VISION_MODEL
-        : 'gemini-flash-latest'),
+        : 'gemini-flash-lite-latest'),
     liveModel:
       process.env.GEMINI_LIVE_MODEL ||
       (diskEnv.GEMINI_LIVE_MODEL &&
