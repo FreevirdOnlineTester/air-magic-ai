@@ -1,0 +1,252 @@
+# ✨ Air Magic AI
+
+**Draw in the air. Talk live with AI. Morph shapes in real time. Scan objects with AR labels.**
+
+Air Magic AI is a **60 FPS browser-native interactive studio** that combines local computer vision (**MediaPipe Hand + Face/Iris Tracking**) with **Gemini Live API** (full-duplex voice, 1 FPS video understanding, and native tool calling).
+
+Zero lag for drawing (everything tracks locally on your GPU), paired with a real-time conversational AI buddy that **sees your face, hears your mic, draws glowing shapes when you speak, morphs them live, writes neon text, and tags objects you hold up to the camera** — in Hindi, Hinglish, or English.
+
+---
+
+## 🚀 Key Features
+
+### 1. 60 FPS Air-Canvas (Local GPU Vision)
+- **Zero-lag hand tracking** powered by `@mediapipe/tasks-vision` (`HandLandmarker`, up to 2 hands).
+- **One Euro Filter (`1€` Filter)** adaptive smoothing eliminates hand jitter while keeping fast strokes ultra-responsive.
+- **4 Brush Render Modes:** `Neon Glow`, `Solar Fire`, `Laser Core`, and animated `Prism Flow` rainbow.
+- **12 Neon Color Presets + Custom Hex Color Picker** (`Arc Cyan`, `Ice Blue`, `Royal Violet`, `Pulse Pink`, `Crimson Red`, `Ember Orange`, `Solar Gold`, `Acid Lime`, `Bio Volt`, `Ocean Mint`, `Starlight White`, `Prism Flow`, plus any `#HEX` color).
+- **Two-Hand Control:** Second hand pinch distance dynamically adjusts brush thickness live.
+- **Undo, Shockwave Clear, and Save PNG** (exports webcam + glowing strokes + neon text together).
+
+### 2. Eye, Iris & Facial Expression FX
+- **478 3D Face Landmarks** via `FaceLandmarker`, including **iris centers (`#468` & `#473`)** and facial blendshapes.
+- **Real-time Iris Gaze Reticle** (`LEFT`, `RIGHT`, `UP`, `DOWN`, `CENTER`).
+- **Wink (Left/Right)** cycles brush colors with eye spark bursts.
+- **Smile & Surprised (`WOW`)** trigger glow particle bursts and radial shockwaves.
+- Procedural **Web Audio API SFX** (no external MP3 dependencies).
+
+### 3. Gemini Live Full-Duplex Voice & Vision (`Go Live`)
+- Real-time bidirectional WebSocket proxy (`/ws/live` → Gemini `BidiGenerateContent` using **`gemini-3.8-live`**).
+- Streams **downsampled 16kHz PCM microphone audio** (`realtimeInput.audio`) + **1 FPS composited webcam/canvas JPEG frames** (`realtimeInput.video`).
+- Plays back **gapless 24kHz native Gemini audio** with **barge-in interruption** support.
+- Injects live gesture & eye events (`wink`, `smile`, `wow`, `palm clear`) directly into the AI session.
+- **4 AI Personalities:** `Hinglish Roast`, `Hype Artist`, `AURA-7 HUD (JARVIS-style)`, `Sketch Guesser`.
+- **5 Native Gemini Voices:** `Puck`, `Aoede`, `Charon`, `Fenrir`, `Kore`.
+- **Clean Live Captions & Transcripts:** Uses `outputTranscription` while stripping internal reasoning/thought headers and fenced code blocks.
+- **Built-in Mic Device Picker & `Test Mic` Level Meter:** Choose your exact microphone when multiple mics (e.g., webcam, USB mic, virtual mic) are present.
+
+### 4. Voice-to-Shape Drawing (`draw_shape` Tool)
+- Speak naturally in Hindi, Hinglish, or English (e.g., *"Ek pink heart bana do"*, *"Bada golden star bana"*, *"Doctor Strange portal draw kar"*).
+- **21 Built-in Vector Presets:** `circle`, `heart / dil`, `star / tara`, `triangle`, `square`, `rectangle`, `diamond`, `pentagon`, `hexagon`, `lightning / bijli`, `arrow`, `spiral`, `infinity`, `sun`, `moon`, `cloud`, `house / ghar`, `flower`, `crown / taj`, `smile`, `portal`.
+- **Custom Vector Doodles:** Supports AI-generated normalized `strokes` polylines for non-preset requests.
+- **Animated Laser Self-Drawing:** Shapes draw themselves stroke-by-stroke with a glowing laser cursor, trailing sparks, and a completion shockwave.
+
+### 5. Real-Time 60 FPS Shape Morphing (`morph_shape` Tool)
+- Smoothly transforms **any existing shape on screen** (hand-drawn or AI-drawn) into another shape in real time.
+- Uses **arc-length contour resampling (`104` evenly spaced points)** + **phase alignment** to prevent twisting/tangling.
+- Smooth `easeInOutCubic` geometry + **RGB neon color interpolation** + energy sparks.
+- Trigger by **voice** (*"Is circle ko golden star me morph kar do"*) or the 1-click **`Morph`** button in the bottom bar.
+
+### 6. Live AR Object Scanner (`label_object` Tool + `Scan` Button)
+- Hold up any physical object (pen, phone, bottle, watch, mug, headphones, etc.) and get a **glowing Iron-Man-style AR callout badge** locked near the object spot (`PEN`, category, short witty note).
+- Works automatically during **`Go Live`** or on-demand via the bottom-bar **`Scan`** button (`POST /api/scan-object` with `gemini-flash-latest`).
+
+### 7. Neon Typewriter Text Writer (`write_text` Tool + `Text` Button)
+- Ask AI to write **any text, name, quote, or banner** directly on screen with a smooth typewriter animation + blinking cursor (`▌`).
+- **4 Text Styles:** `neon`, `fire`, `cyber` (glass HUD card), `banner` (wide glow strip).
+- **4 Sizes:** `small`, `medium`, `large`, `hero`.
+- Also includes a manual inline **`Text`** input box in the bottom bar.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    Cam["Webcam + Mic (Browser)"] --> MP["MediaPipe Tasks Vision\n(Hand + Face/Iris, 60 FPS GPU)"]
+    MP --> Filter["One Euro Filter + Gesture/Eye Engine"]
+    Filter --> Canvas["Layered HTML5 Canvas\n(Neon Strokes, Morphs, AR Tags, Typewriter Text)"]
+    Cam --> Audio["16kHz PCM Downsampler + 1 FPS JPEG"]
+    Audio --> Relay["Local Node/Vite Relay (127.0.0.1)\n/api/* & /ws/live (.env API Key)"]
+    Canvas --> Relay
+    Relay <--> GLive["Gemini 3.8 Live\n(BidiGenerateContent + Tools)"]
+    Relay <--> GVision["Gemini Flash Latest\n(Snapshot React & Object Scan)"]
+    GLive --> AudioOut["24kHz Native Audio + Tool Calls\n(draw_shape, morph_shape, label_object, write_text, clear_canvas)"]
+    AudioOut --> Canvas
+```
+
+**Why Hybrid?** Streaming raw video solely to a cloud LLM runs at ~1–2 FPS (too laggy for air drawing). Running **MediaPipe locally at 60 FPS** gives silky-smooth tracking and instant FX, while **Gemini Live** handles intelligence, speech, shape commands, morphing, object recognition, and text rendering.
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite 8 |
+| **Computer Vision** | `@mediapipe/tasks-vision` v1.5 (local `/wasm` runtime, `HandLandmarker` + `FaceLandmarker` with iris & blendshapes) |
+| **Motion Smoothing** | Custom **One Euro Filter (`1€`)** |
+| **Graphics & FX** | HTML5 2D Canvas (layered persistent ink + 60 FPS FX, particles, shockwaves, AR brackets, morph interpolation) |
+| **Audio Engine** | Web Audio API (16kHz PCM downsampling, 24kHz gapless playback, procedural SFX, live RMS mic meter) |
+| **Backend Relay** | Vite `configureServer` middleware + `ws` (Node.js) — keeps API key strictly server-side in `.env` |
+| **AI Models** | Gemini Live API (`gemini-3.8-live` default; `gemini-3.1-flash-live-preview` / `gemini-4-live` supported) & Gemini Vision (`gemini-flash-latest` default) |
+| **Icons & Styling** | `lucide-react`, custom glassmorphism dark-studio CSS (`Space Grotesk`, `JetBrains Mono`) |
+
+---
+
+## 📦 Requirements
+
+- **Node.js** `v18+` (tested on `v22.24.0`)
+- **Modern browser:** Google Chrome or Microsoft Edge (for WebGL/WASM acceleration & Web Audio)
+- **Webcam & Microphone** (headphones recommended during `Go Live` to prevent speaker echo)
+- **Optional (for AI features):** A free **Gemini API Key** from [Google AI Studio](https://aistudio.google.com/apikey)
+  - *Note: Hand tracking, air-canvas, eye FX, manual neon text, and quick morph work 100% locally without an API key.*
+
+---
+
+## ⬇️ Download, Install & Run
+
+### 1. Clone the repository
+```bash
+git clone https://github.com/FreevirdOnlineTester/air-magic-ai.git
+cd air-magic-ai
+```
+
+### 2. Install dependencies
+```bash
+npm install
+```
+
+### 3. (Optional) Configure `.env`
+You can skip this and paste your key inside the app UI (`Setup AI`), **or** create a `.env` file from `.env.example`:
+
+```bash
+# macOS / Linux
+cp .env.example .env
+
+# Windows (PowerShell)
+Copy-Item .env.example .env
+```
+
+Edit `.env`:
+```env
+GEMINI_API_KEY=your_google_ai_studio_key_here
+GEMINI_VISION_MODEL=gemini-flash-latest
+GEMINI_LIVE_MODEL=gemini-3.8-live
+```
+
+### 4. Start the app (Frontend + Secure Local Relay)
+```bash
+npm run dev
+```
+
+Open **`http://127.0.0.1:5173/`** in Chrome or Edge, click **Start Live Camera**, and allow camera (and microphone when clicking **Go Live**).
+
+### Production Build Check
+```bash
+npm run build
+```
+
+---
+
+## 🎮 How to Use
+
+### Hand Gestures & Eye Triggers
+| Trigger | Action |
+|---|---|
+| ☝ **Index Finger Up** | Smooth glowing neon air-drawing |
+| 🤏 **Pinch (Thumb + Index)** | Hover / lift pen without drawing |
+| ✌ **Peace Sign** | Cycle to next neon brush color/style |
+| 🖐 **Open Palm (Hold ~1s)** | Shockwave wipe / clear entire screen |
+| 🙌 **2nd Hand Pinch Distance** | Adjust brush thickness live |
+| 😉 **Wink (Left / Right)** | Cycle brush color + eye spark burst |
+| 😄 **Smile / 😮 Wow** | Gold particle burst / radial shockwave |
+
+### Voice Commands (with `Go Live` active)
+- **Draw Shapes:** *"Draw a circle on screen"*, *"Ek glowing pink heart bana do"*, *"Doctor Strange portal bana"*, *"Ek ghar draw kar"*
+- **Morph Shapes:** *"Is circle ko golden star me morph kar do"*, *"Isko flower me change karo"*, *"Crown bana do"*
+- **Scan Objects:** Hold up any object and ask *"Ye kya hai? Naam screen pe likh do"* (or click **`Scan`**)
+- **Write Neon Text:** *"Screen pe golden fire style me HELLO likh do"*, *"Banner me mera naam likh"*
+- **Clear Screen:** *"Clear kar do"* / *"Screen mita do"*
+
+### Bottom Control Bar
+- **`Skeleton` / `Gaze` / `SFX` / `TTS` / `Mirror`** — Toggle visual overlays, sound, browser TTS, and camera mirroring
+- **`Text`** — Manually type glowing neon text onto the screen
+- **`Morph`** — One-click real-time shape morph cycle (`Heart → Star → Infinity → Flower → Crown → Diamond → Circle`)
+- **`Scan`** — One-click AR object scanner
+- **`React`** — Trigger multimodal snapshot AI reaction on your current drawing
+- **`Go Live`** — Start/stop full-duplex Gemini Live voice + 1 FPS video session
+
+### Multiple Microphones?
+If you have multiple mics (e.g., webcam mic, USB mic, virtual camera mic like Iriun Webcam):
+1. Click top-right **`Gemini Live`** / **`Setup AI`**.
+2. Under **Microphone Test**, pick your real mic from the dropdown.
+3. Click **`Test Mic`** and speak — confirm the green volume bar bounces before clicking **`Go Live`**.
+
+---
+
+## 📁 Project Structure
+
+```text
+air-magic-ai/
+├── public/
+│   └── wasm/                 # Auto-copied from node_modules/@mediapipe/tasks-vision/wasm on npm install
+├── scripts/
+│   └── copy-wasm.mjs         # postinstall helper that sets up local MediaPipe WASM files
+├── server/
+│   └── relay.mjs             # Localhost API + Gemini Live WebSocket proxy (.env key stays server-side)
+├── src/
+│   ├── ai/
+│   │   ├── geminiLiveClient.ts  # 16kHz downsampling, 24kHz playback, video stream, tool calls
+│   │   ├── personas.ts          # AI personalities, voice options & shared types
+│   │   └── reactionHook.ts      # Gemini snapshot reaction + local heuristic fallback
+│   ├── audio/
+│   │   └── sfx.ts               # Procedural Web Audio sound effects
+│   ├── canvas/
+│   │   ├── canvasRenderer.ts    # Strokes, hand skeleton, iris reticle, AR labels, typewriter text, FX
+│   │   └── shapeGenerator.ts    # 21 vector shapes, color resolver, contour resampler & morph aligner
+│   ├── components/
+│   │   └── LiveAiDrawer.tsx     # Gemini Live AI Studio slide-over + Mic Test & Picker
+│   ├── vision/
+│   │   ├── gestureEngine.ts     # Hand gesture classifier & iris gaze/blendshape analyzer
+│   │   ├── oneEuroFilter.ts     # Adaptive 1€ smoothing filter
+│   │   └── visionEngine.ts      # Shared MediaPipe HandLandmarker + FaceLandmarker loader
+│   ├── App.tsx                  # Main 60 FPS studio loop, HUD & tool handlers
+│   ├── main.tsx                 # React entry point
+│   ├── styles.css               # Dark glassmorphism studio styles
+│   └── types.ts                 # Shared TypeScript interfaces & 12 brush presets
+├── .env.example                 # Sample environment variables (copy to .env)
+├── .gitignore                   # Ignores .env, node_modules, dist, logs
+├── index.html
+├── package.json
+├── tsconfig.json
+└── vite.config.ts               # Attaches server/relay.mjs to Vite dev & preview servers
+```
+
+---
+
+## 🔒 Security & Privacy
+
+- `.env` is **gitignored** — your Gemini API key is never committed to Git or bundled into browser JavaScript.
+- All Gemini requests go through the local Node relay bound to `127.0.0.1` (`GET /api/status` only returns a masked key hint like `••••1X1Q`).
+- Hand/face/iris tracking runs **100% locally** in your browser via WebAssembly/WebGL; video/audio only leaves your machine when you click **`React`**, **`Scan`**, or **`Go Live`**.
+- Note: On the Google AI Studio free tier, Google may use submitted prompts/media to improve its models — switch to a paid key if you need strict data confidentiality.
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Phase 1: 60 FPS MediaPipe Hand + Face/Iris Tracking & One Euro Filter Air-Canvas
+- [x] Phase 2: Gesture/Eye Triggers, Particle FX, Procedural SFX & Local Reactions
+- [x] Phase 3: Gemini Live Duplex Voice + 1 FPS Video + Vision Snapshot Reactions
+- [x] Voice-to-Shape (`draw_shape`), AR Object Scanner (`label_object`), Neon Typewriter Text (`write_text`)
+- [x] 12 Neon Colors + Custom Hex Picker & Real-Time Shape Morphing (`morph_shape`)
+- [ ] **Next:** Gesture Physics & Gravity Sandbox (*Doctor Strange Mode* — falling/bouncing shapes, pinch grab & throw, open-palm force push, two-hand black hole!)
+- [ ] Built-in Reel/Video Recorder (`.webm` / `.mp4` with mic + AI voice + FX)
+- [ ] 3D VRM Avatar Companion sync & landmark-locked AR accessories
+
+---
+
+## 📄 License
+
+MIT — fork it, remix it, and build something wild.
