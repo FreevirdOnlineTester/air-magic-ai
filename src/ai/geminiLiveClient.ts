@@ -11,6 +11,7 @@ export interface LiveToolCall {
 export interface GeminiLiveCallbacks {
   onStatus: (status: LiveConnectionState, detail?: string) => void;
   onTranscript: (item: LiveTranscriptItem) => void;
+  onLiveCaption?: (text: string, isFinal: boolean) => void;
   onAiSpeakingChange: (speaking: boolean) => void;
   onMicLevel?: (level: number) => void;
   onToolCall?: (call: LiveToolCall) => { ok: boolean; message: string };
@@ -377,6 +378,13 @@ export class GeminiLiveClient {
 
     if (serverContent.outputTranscription?.text) {
       this.outTranscriptBuf += serverContent.outputTranscription.text;
+      const liveClean = this.outTranscriptBuf
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/\*\*[^*]+\*\*\s*/g, '')
+        .trim();
+      if (liveClean) {
+        this.callbacks.onLiveCaption?.(liveClean, false);
+      }
     }
 
     const parts = serverContent.modelTurn?.parts ?? [];
@@ -414,6 +422,7 @@ export class GeminiLiveClient {
       .replace(/\*\*[^*]+\*\*\s*/g, '')
       .trim();
     if (aiText) {
+      this.callbacks.onLiveCaption?.(aiText, true);
       this.callbacks.onTranscript({
         id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         role: 'ai',

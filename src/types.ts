@@ -130,6 +130,8 @@ export interface VisionHudState {
   backendMode: 'GPU' | 'CPU' | null;
 }
 
+export type CaptionStyleMode = 'kinetic' | 'subtitle' | 'typewriter' | 'off';
+
 export interface AppSettings {
   showSkeleton: boolean;
   showGazeReticle: boolean;
@@ -139,4 +141,5 @@ export interface AppSettings {
   enableVoice: boolean;
   autoReact: boolean;
   mirrorCamera: boolean;
+  captionStyle: CaptionStyleMode;
 }

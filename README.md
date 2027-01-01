@@ -86,6 +86,18 @@ Zero lag for drawing (everything tracks locally on your GPU), paired with a real
 - If Gemini returns a rate limit (`429`) / error or is unset, **`React`** and **`Scan Object`** automatically fail over to any OpenAI-compatible router (**[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi)**, **[OmniRoute](https://github.com/ChrisCompton/omniroute)**, OpenRouter, Groq, or local Ollama).
 - *Note: Full-duplex voice (`Go Live`) uses Gemini's direct `BidiGenerateContent` WebSocket locked to the consistent soft female **`Aoede`** voice (`temperature: 0.55`).*
 
+### 10. Face-Locked AR Filters & Accessories (`set_face_filter` Tool + `AR` Button)
+- **7 live 60 FPS accessories** locked directly to MediaPipe `FaceLandmarker` landmarks — auto-scaling and rotating smoothly with your head tilt!
+- **`👑 Crown`**, **`🕶️ Neon Shades`** (animated lens sheen), **`⚡ Laser Eyes`** (aims with your real iris gaze!), **`😇 Angel Halo`**, **`😈 Devil Horns`**, **`🐱 Cat Ears + Whiskers`**, and **`🤖 Cyber HUD`**.
+- **Stack multiple filters at once**, toggle manually from the **`AR`** popover in the bottom dock, or command by voice (*"Mere sar pe golden crown lagao"*, *"Eyes se laser nikalo!"*, *"Saare filters hata do"*).
+- Exported cleanly inside **`Save PNG`** snapshots!
+
+### 11. Creative Live Kinetic Voice Subtitles (`Live Captions`)
+- Words stream **live word-by-word onto the canvas** directly as **`Aoede`** speaks (`outputTranscription` real-time chunks).
+- **Smart Keyword Color Flair:** `heart/dil/pink` → magenta, `star/crown/gold/halo` → solar gold, `fire/boom/supernova/laser` → ember red/orange, `magic/portal/gravity/morph` → cyan/violet.
+- Active spoken word pops with a **dynamic bounce scale** + dark stroke outline for crisp readability in any room lighting; smoothly fades out ~3s after speaking ends.
+- **3 Switchable Styles** in the `Sliders` menu: **`KINETIC`** (default), **`SUBTITLE`** (frosted lower-third), **`TYPEWRITER`** (monospace HUD + `▌`), or **`OFF`**.
+
 ---
 
 ## 🏗️ Architecture
@@ -196,6 +208,8 @@ npm run build
 - **Morph Shapes:** *"Is circle ko golden star me morph kar do"*, *"Isko flower me change karo"*, *"Crown bana do"*
 - **Scan Objects:** Hold up any object and ask *"Ye kya hai? Naam screen pe likh do"* (or click **`Scan`**)
 - **Write Neon Text:** *"Screen pe golden fire style me HELLO likh do"*, *"Banner me mera naam likh"*
+- **Wear AR Filters:** *"Mere sar pe golden crown lagao"*, *"Cool neon shades pehna do"*, *"Eyes se red laser nikalo"*, *"Angel halo lagao"*, *"Devil horns lagao"*, *"Cat ears lagao"*, *"Iron Man HUD mask lagao"*, *"Saare filters hata do"*
+- **Physics Sandbox:** *"Physics mode on karo aur 5 golden stars gira do"*, *"Zero gravity kar do"*, *"Anti gravity"*, *"Supernova blast"*
 - **Clear Screen:** *"Clear kar do"* / *"Screen mita do"*
 
 ### Bottom Control Bar
@@ -232,8 +246,11 @@ air-magic-ai/
 │   ├── audio/
 │   │   └── sfx.ts               # Procedural Web Audio sound effects
 │   ├── canvas/
-│   │   ├── canvasRenderer.ts    # Strokes, hand skeleton, iris reticle, AR labels, typewriter text, FX
+│   │   ├── canvasRenderer.ts    # Strokes, hand skeleton, iris reticle, AR labels, kinetic subtitles, typewriter text, FX
+│   │   ├── faceFilters.ts       # 7 head-tracked AR filters (crown, shades, lasers, halo, horns, cat, cyber HUD)
 │   │   └── shapeGenerator.ts    # 21 vector shapes, color resolver, contour resampler & morph aligner
+│   ├── physics/
+│   │   └── physicsEngine.ts     # 60 FPS rigid-body physics, grab/throw, palm push, fist pull & 2-hand black hole
 │   ├── components/
 │   │   └── LiveAiDrawer.tsx     # Gemini Live AI Studio slide-over + Mic Test & Picker
 │   ├── vision/
@@ -271,10 +288,12 @@ air-magic-ai/
 - [x] Voice-to-Shape (`draw_shape`), AR Object Scanner (`label_object`), Neon Typewriter Text (`write_text`)
 - [x] 12 Neon Colors + Custom Hex Picker & Real-Time Shape Morphing (`morph_shape`)
 - [x] **Doctor Strange Mode:** Gesture Physics & Gravity Sandbox (`Earth G / Zero-G / Anti-G`, grab/throw, force push, fist pull, 2-hand black hole & supernova!)
+- [x] **7 Face-Locked AR Filters & Accessories** (`crown`, `shades`, gaze-aimed `lasers`, `halo`, `horns`, `cat`, `cyber HUD`)
+- [x] **Creative Live Kinetic Voice Subtitles** (`KINETIC / SUBTITLE / TYPEWRITER` synced to `Aoede`)
 - [x] Consistent soft female voice lock (`Aoede`, `temperature: 0.55`) & VisionOS-style clean Studio UI
 - [x] Optional OpenAI-compatible Auto-Failover Router (`FreeLLMAPI` / `OmniRoute` / `/v1`)
 - [ ] Built-in Reel/Video Recorder (`.webm` / `.mp4` with mic + AI voice + FX)
-- [ ] 3D VRM Avatar Companion sync & landmark-locked AR accessories
+- [ ] 3D VRM Avatar Companion sync & AI Sketch-to-Art image generation
 
 ---
 

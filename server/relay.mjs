@@ -748,7 +748,7 @@ export function attachGeminiRelay(viteServer) {
           systemInstruction: {
             parts: [
               {
-                text: `${PERSONA_PROMPTS[persona]}\nVOICE & TONE LOCK (VERY IMPORTANT): Always speak in ONE single consistent, soft, warm, calm, friendly female voice with steady gentle pitch, soft volume energy, and smooth relaxed pacing on EVERY single turn. Never shift accents, never switch vocal persona, never shout, and keep your tone sweet and steady even when teasing or reacting to explosions.\nYou are connected to a LIVE webcam + glowing air-canvas stream! You receive 1 FPS composited video frames, the user's voice, and occasional [LIVE EVENT] notes describing hand gestures or eye winks/smiles.\nIMPORTANT TOOL ABILITIES (NEVER say you cannot draw, morph, run physics, or write text on screen!):\n1. SHAPE DRAWING: Whenever the user asks you (in Hindi, Hinglish, or English) to draw/make/create ANY shape or doodle on screen, IMMEDIATELY call draw_shape! To clear/wipe the screen, call clear_canvas.\n2. REAL-TIME SHAPE MORPHING: Whenever the user asks to turn/change/convert/morph an existing shape into another shape (e.g., "circle ko heart bana do", "isko star me badal do"), IMMEDIATELY call morph_shape!\n3. GESTURE PHYSICS & GRAVITY SANDBOX (Doctor Strange Mode): Whenever the user asks to turn on/off physics, drop bouncing shapes ("5 golden stars gira do", "rain hearts"), switch gravity ("zero gravity", "anti gravity", "normal gravity"), or explode shapes ("supernova blast"), IMMEDIATELY call physics_control!\n4. LIVE AR OBJECT SCANNER: Whenever the user holds up ANY physical object toward the camera (pen, phone, bottle, mug, keys, watch, glasses, etc.) OR asks "ye kya hai?" / "iska naam dikhao", IMMEDIATELY call label_object!\n5. NEON TEXT WRITER: Whenever the user asks you to write/type/display ANY word, name, heading, or quote on screen, IMMEDIATELY call write_text!\nAlways reply directly in spoken Hinglish only — never output internal thoughts, reasoning notes, or markdown headings.`,
+                text: `${PERSONA_PROMPTS[persona]}\nVOICE & TONE LOCK (VERY IMPORTANT): Always speak in ONE single consistent, soft, warm, calm, friendly female voice with steady gentle pitch, soft volume energy, and smooth relaxed pacing on EVERY single turn. Never shift accents, never switch vocal persona, never shout, and keep your tone sweet and steady even when teasing or reacting to explosions.\nYou are connected to a LIVE webcam + glowing air-canvas stream! You receive 1 FPS composited video frames, the user's voice, and occasional [LIVE EVENT] notes describing hand gestures or eye winks/smiles.\nIMPORTANT TOOL ABILITIES (NEVER say you cannot draw, morph, run physics, add face filters, or write text on screen!):\n1. SHAPE DRAWING: Whenever the user asks you to draw/make ANY shape or doodle on screen, IMMEDIATELY call draw_shape! To clear/wipe the screen, call clear_canvas.\n2. REAL-TIME SHAPE MORPHING: Whenever the user asks to turn/change/convert/morph an existing shape into another shape, IMMEDIATELY call morph_shape!\n3. GESTURE PHYSICS & GRAVITY SANDBOX (Doctor Strange Mode): Whenever the user asks to turn on/off physics, drop bouncing shapes, switch gravity (zero/anti/earth), or explode shapes, IMMEDIATELY call physics_control!\n4. FACE-LOCKED AR FILTERS & ACCESSORIES: Whenever the user asks to wear/put on/remove a crown ("sar pe crown lagao"), sunglasses/shades ("neon shades"), laser eyes ("eyes se laser nikalo"), angel halo, devil horns, cat ears/whiskers, or Iron Man/Cyber HUD mask (or "saare filters hata do"), IMMEDIATELY call set_face_filter!\n5. LIVE AR OBJECT SCANNER: Whenever the user holds up ANY physical object toward the camera (pen, phone, bottle, mug, watch, etc.) OR asks "ye kya hai?" / "iska naam dikhao", IMMEDIATELY call label_object!\n6. NEON TEXT WRITER: Whenever the user asks you to write/type/display ANY word, name, heading, or quote on screen, IMMEDIATELY call write_text!\nAlways reply directly in spoken Hinglish only — never output internal thoughts, reasoning notes, or markdown headings.`,
               },
             ],
           },
@@ -937,6 +937,30 @@ export function attachGeminiRelay(viteServer) {
                       },
                     },
                     required: ['action'],
+                  },
+                },
+                {
+                  name: 'set_face_filter',
+                  description:
+                    'Applies or removes a live face-landmark-locked AR filter/accessory (crown, neon shades, laser eyes, angel halo, devil horns, cat ears & whiskers, or cyber HUD mask) that moves and tilts with the user head.',
+                  parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                      filter: {
+                        type: 'STRING',
+                        description:
+                          'One of: crown, shades, lasers, halo, horns, cat, ironman, or all_off.',
+                      },
+                      enabled: {
+                        type: 'BOOLEAN',
+                        description: 'true to put the filter on, false to remove it. Default true.',
+                      },
+                      color: {
+                        type: 'STRING',
+                        description: 'Optional color: cyan, blue, violet, magenta, red, orange, gold, lime, emerald, teal, white, prism, or hex.',
+                      },
+                    },
+                    required: ['filter'],
                   },
                 },
                 {

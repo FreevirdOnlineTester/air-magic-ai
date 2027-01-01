@@ -1,5 +1,5 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import type { EyeState, FloatingText, HandGesture, ObjectLabel, Stroke } from '../types';
+import type { CaptionStyleMode, EyeState, FloatingText, HandGesture, ObjectLabel, Stroke } from '../types';
 
 export interface Particle {
   x: number;
@@ -588,6 +588,201 @@ export function drawFloatingTexts(
       }
     });
   }
+  ctx.restore();
+}
+
+function pickKeywordColor(word: string, defaultAccent: string): { color: string; glow: string } | null {
+  const clean = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!clean) return null;
+  if (/^(heart|dil|love|pink|pyaar|cute|cat)$/.test(clean)) {
+    return { color: '#ff70cf', glow: '#ff007f' };
+  }
+  if (/^(star|tara|gold|golden|crown|king|royal|taj|halo|angel|perfect|wow)$/.test(clean)) {
+    return { color: '#ffdf6b', glow: '#ff9500' };
+  }
+  if (/^(fire|boom|blast|supernova|laser|horns|devil|danger|red|power)$/.test(clean)) {
+    return { color: '#ff6e52', glow: '#ff2600' };
+  }
+  if (/^(magic|portal|gravity|black|hole|vortex|morph|neon|cyber|glow|glowing|awesome|kamaal|mast)$/.test(clean)) {
+    return { color: '#6df8ff', glow: '#7c6bff' };
+  }
+  if (/^(green|emerald|lime|cool|nice|yes|done|ready)$/.test(clean)) {
+    return { color: '#6cffb0', glow: '#00d96f' };
+  }
+  return { color: defaultAccent, glow: defaultAccent };
+}
+
+export interface LiveKineticCaption {
+  text: string;
+  updatedAt: number;
+  isFinal: boolean;
+  finishedAt: number | null;
+}
+
+/**
+ * Renders creative live spoken subtitles synced to Gemini Aoede's voice directly on canvas:
+ * - 'kinetic': Bold floating word-by-word typography with active word bounce & smart keyword glow
+ * - 'subtitle': Sleek cinematic frosted glass lower-third strip
+ * - 'typewriter': Monospace laser HUD caption with blinking cursor
+ */
+export function drawKineticCaption(
+  ctx: CanvasRenderingContext2D,
+  caption: LiveKineticCaption | null,
+  style: CaptionStyleMode,
+  width: number,
+  height: number,
+  accent: string,
+  nowMs: number,
+): void {
+  if (!caption || !caption.text.trim() || style === 'off') return;
+
+  // Gentle fade-out 3.2s after speaking finishes
+  let alpha = 1;
+  if (caption.isFinal && caption.finishedAt !== null) {
+    const idleMs = nowMs - caption.finishedAt;
+    if (idleMs > 3400) return;
+    if (idleMs > 2600) {
+      alpha = Math.max(0, 1 - (idleMs - 2600) / 800);
+    }
+  }
+
+  const allWords = caption.text.trim().split(/\s+/).filter(Boolean);
+  if (allWords.length === 0) return;
+
+  // Show a crisp rolling window of the most recent words so it never clutters the face
+  const windowSize = style === 'kinetic' ? 9 : 14;
+  const visibleWords = allWords.slice(-windowSize);
+  const baseY = height - 118;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (style === 'typewriter') {
+    const line = `${visibleWords.join(' ')}${caption.isFinal ? '' : ' ▌'}`;
+    const fontSize = Math.max(16, Math.min(24, Math.round(width * 0.02)));
+    ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = Math.min(width - 64, ctx.measureText(line).width + 38);
+    ctx.fillStyle = 'rgba(5, 10, 22, 0.78)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.roundRect((width - tw) * 0.5, baseY - 24, tw, 48, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#e8fcff';
+    ctx.fillText(line, width * 0.5, baseY, width - 84);
+    ctx.restore();
+    return;
+  }
+
+  if (style === 'subtitle') {
+    const line = visibleWords.join(' ');
+    const fontSize = Math.max(17, Math.min(26, Math.round(width * 0.022)));
+    ctx.font = `600 ${fontSize}px "Space Grotesk", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const maxW = Math.min(width - 64, 780);
+    const lines = wrapTextLines(ctx, line, maxW - 40);
+    const lh = fontSize * 1.28;
+    const boxH = lines.length * lh + 20;
+    let widest = 0;
+    for (const l of lines) widest = Math.max(widest, ctx.measureText(l).width);
+    const boxW = Math.min(maxW, widest + 42);
+    const boxY = baseY - boxH * 0.5;
+
+    ctx.fillStyle = 'rgba(6, 11, 22, 0.72)';
+    ctx.strokeStyle = 'rgba(200, 232, 255, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect((width - boxW) * 0.5, boxY, boxW, boxH, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f4f8ff';
+    lines.forEach((l, i) => {
+      ctx.fillText(l, width * 0.5, boxY + 10 + lh * (i + 0.5));
+    });
+    ctx.restore();
+    return;
+  }
+
+  // ---- KINETIC CREATIVE MODE (Default!) ----
+  const fontSize = Math.max(22, Math.min(38, Math.round(width * 0.032)));
+  ctx.font = `700 ${fontSize}px "Space Grotesk", system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  // Lay out words across max 2 centered lines
+  const maxLineW = Math.min(width * 0.82, 860);
+  const spaceW = ctx.measureText(' ').width * 1.25;
+  const lines: Array<Array<{ word: string; w: number; idx: number }>> = [[]];
+  let curW = 0;
+
+  visibleWords.forEach((word, idx) => {
+    const w = ctx.measureText(word).width;
+    if (lines[lines.length - 1].length > 0 && curW + spaceW + w > maxLineW) {
+      lines.push([]);
+      curW = 0;
+    }
+    lines[lines.length - 1].push({ word, w, idx });
+    curW += (lines[lines.length - 1].length > 1 ? spaceW : 0) + w;
+  });
+
+  const lineH = fontSize * 1.24;
+  const startY = baseY - ((lines.length - 1) * lineH) * 0.5;
+  const newestIdx = visibleWords.length - 1;
+  const wordAge = Math.max(0, nowMs - caption.updatedAt);
+  const popBoost = !caption.isFinal && wordAge < 220 ? 1 + (1 - wordAge / 220) * 0.16 : 1;
+
+  // Subtle dark ambient halo behind words for effortless legibility on bright webcam backgrounds
+  ctx.save();
+  lines.forEach((line, lIdx) => {
+    const totalW = line.reduce((acc, item, i) => acc + item.w + (i > 0 ? spaceW : 0), 0);
+    let x = (width - totalW) * 0.5;
+    const y = startY + lIdx * lineH;
+
+    for (const item of line) {
+      const isActive = item.idx === newestIdx && !caption.isFinal;
+      const kw = pickKeywordColor(item.word, accent);
+      const isSpecial =
+        kw !== null && kw.color !== accent;
+
+      ctx.save();
+      ctx.translate(x + item.w * 0.5, y);
+      if (isActive) {
+        ctx.scale(popBoost, popBoost);
+      }
+
+      // Crisp dark stroke outline so floating text pops over ANY webcam lighting
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(5, fontSize * 0.22);
+      ctx.strokeStyle = 'rgba(4, 7, 14, 0.78)';
+      ctx.shadowBlur = 0;
+      ctx.strokeText(item.word, -item.w * 0.5, 0);
+
+      if (isActive || isSpecial) {
+        ctx.shadowColor = kw?.glow ?? accent;
+        ctx.shadowBlur = isActive ? 24 : 16;
+        ctx.fillStyle = kw?.color ?? accent;
+      } else {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = '#f5f9ff';
+      }
+      ctx.fillText(item.word, -item.w * 0.5, 0);
+      ctx.restore();
+
+      x += item.w + spaceW;
+    }
+  });
+  ctx.restore();
+
   ctx.restore();
 }
 

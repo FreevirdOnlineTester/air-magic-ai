@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import {
   Camera,
+  Crown,
   Download,
   Eye,
   FlipHorizontal,
@@ -43,12 +45,14 @@ import {
   drawFingertipCursor,
   drawFloatingTexts,
   drawHandSkeleton,
+  drawKineticCaption,
   drawObjectLabels,
   drawStrokeOnContext,
   mapLandmarkX,
   spawnParticles,
   updateAndDrawParticles,
   updateAndDrawShockwaves,
+  type LiveKineticCaption,
   type Particle,
   type Shockwave,
 } from './canvas/canvasRenderer';
@@ -63,6 +67,12 @@ import {
   resolveColorPreset,
   type DrawShapeArgs,
 } from './canvas/shapeGenerator';
+import {
+  drawFaceFilters,
+  FACE_FILTER_OPTIONS,
+  type ActiveFaceFilter,
+  type FaceFilterId,
+} from './canvas/faceFilters';
 import { LiveAiDrawer } from './components/LiveAiDrawer';
 import {
   createBodyFromStroke,
@@ -78,6 +88,7 @@ import {
 import {
   BRUSH_PRESETS,
   type AppSettings,
+  type CaptionStyleMode,
   type ExpressionEvent,
   type EyeState,
   type FloatingText,
@@ -169,6 +180,9 @@ export default function App() {
   const shockwavesRef = useRef<Shockwave[]>([]);
   const objectLabelsRef = useRef<ObjectLabel[]>([]);
   const floatingTextsRef = useRef<FloatingText[]>([]);
+  const liveCaptionRef = useRef<LiveKineticCaption | null>(null);
+  const faceFiltersRef = useRef<ActiveFaceFilter[]>([]);
+  const lastFaceLandmarksRef = useRef<NormalizedLandmark[] | null>(null);
   const physicsEnabledRef = useRef(false);
   const physicsBodiesRef = useRef<PhysicsBody[]>([]);
   const physicsGrabbedIdRef = useRef<string | null>(null);
@@ -221,6 +235,8 @@ export default function App() {
   const [gravityMode, setGravityMode] = useState<GravityMode>('earth');
   const [showGuide, setShowGuide] = useState(false);
   const [showViewMenu, setShowViewMenu] = useState(false);
+  const [showFilterMenu, setShowFilterMenu] = useState(false);
+  const [activeFilters, setActiveFilters] = useState<ActiveFaceFilter[]>([]);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [aiStatus, setAiStatus] = useState<ServerAiStatus>(DEFAULT_AI_STATUS);
   const [liveState, setLiveState] = useState<LiveConnectionState>('disconnected');
@@ -239,6 +255,7 @@ export default function App() {
     enableVoice: false,
     autoReact: true,
     mirrorCamera: true,
+    captionStyle: 'kinetic',
   });
 
   const settingsRef = useRef(settings);
@@ -281,9 +298,24 @@ export default function App() {
       onStatus: (status, detail) => {
         setLiveState(status);
         setLiveDetail(detail ?? '');
+        if (status === 'disconnected' || status === 'error') {
+          liveCaptionRef.current = null;
+        }
       },
       onTranscript: (item) => {
         setTranscripts((prev) => [...prev.slice(-29), item]);
+      },
+      onLiveCaption: (text, isFinal) => {
+        const now = performance.now();
+        const prev = liveCaptionRef.current;
+        const wordCountChanged =
+          !prev || prev.text.trim().split(/\s+/).length !== text.trim().split(/\s+/).length;
+        liveCaptionRef.current = {
+          text,
+          updatedAt: wordCountChanged ? now : (prev?.updatedAt ?? now),
+          isFinal,
+          finishedAt: isFinal ? now : null,
+        };
       },
       onAiSpeakingChange: (speaking) => {
         setAiSpeaking(speaking);
@@ -835,11 +867,82 @@ export default function App() {
     [emitEvent],
   );
 
+  const setFaceFilter = useCallback(
+    (filterRaw: string, enabled = true, colorHint?: string): { ok: boolean; message: string } => {
+      const key = String(filterRaw || '').toLowerCase().trim();
+      if (key === 'all_off' || key === 'off' || key === 'none' || key === 'clear') {
+        faceFiltersRef.current = [];
+        setActiveFilters([]);
+        emitEvent('WOW_BURST', 'AR FILTERS CLEARED');
+        return { ok: true, message: 'Removed all AR face filters.' };
+      }
+
+      const opt =
+        FACE_FILTER_OPTIONS.find((f) => f.id === key) ??
+        FACE_FILTER_OPTIONS.find((f) => key.includes(f.id)) ??
+        (key.includes('glass') || key.includes('sunglass') || key.includes('goggle')
+          ? FACE_FILTER_OPTIONS.find((f) => f.id === 'shades')
+          : key.includes('laser')
+            ? FACE_FILTER_OPTIONS.find((f) => f.id === 'lasers')
+            : key.includes('angel')
+              ? FACE_FILTER_OPTIONS.find((f) => f.id === 'halo')
+              : key.includes('devil') || key.includes('demon')
+                ? FACE_FILTER_OPTIONS.find((f) => f.id === 'horns')
+                : key.includes('iron') || key.includes('mask') || key.includes('hud')
+                  ? FACE_FILTER_OPTIONS.find((f) => f.id === 'ironman')
+                  : key.includes('taj')
+                    ? FACE_FILTER_OPTIONS.find((f) => f.id === 'crown')
+                    : undefined);
+
+      if (!opt) {
+        return { ok: false, message: `Unknown filter: ${filterRaw}` };
+      }
+
+      const resolved = colorHint ? resolveColorPreset(colorHint) : null;
+      const nextColor = resolved ? resolved.color : opt.defaultColor;
+      const nextGlow = resolved ? resolved.glow : opt.defaultGlow;
+
+      const others = faceFiltersRef.current.filter((f) => f.id !== opt.id);
+      const updated = enabled
+        ? [...others, { id: opt.id as FaceFilterId, color: nextColor, glow: nextGlow }]
+        : others;
+
+      faceFiltersRef.current = updated;
+      setActiveFilters(updated);
+      sfx.playColorSwitch();
+      emitEvent('WOW_BURST', enabled ? `${opt.emoji} ${opt.name.toUpperCase()} ON` : `${opt.name.toUpperCase()} OFF`);
+      setHud((prev) => ({ ...prev, lastEvent: lastEventRef.current }));
+      return {
+        ok: true,
+        message: enabled
+          ? `Equipped ${opt.name} AR filter on user's face!`
+          : `Removed ${opt.name} AR filter.`,
+      };
+    },
+    [emitEvent],
+  );
+
+  const toggleFaceFilter = useCallback(
+    (id: FaceFilterId) => {
+      const exists = faceFiltersRef.current.some((f) => f.id === id);
+      setFaceFilter(id, !exists);
+    },
+    [setFaceFilter],
+  );
+
   useEffect(() => {
     toolHandlerRef.current = (call: LiveToolCall) => {
       if (call.name === 'draw_shape') {
         const res = enqueueVoiceShape(call.args as unknown as DrawShapeArgs);
         return res;
+      }
+      if (call.name === 'set_face_filter') {
+        const a = call.args as { filter?: string; enabled?: boolean; color?: string };
+        return setFaceFilter(
+          a.filter || 'crown',
+          a.enabled !== false,
+          a.color,
+        );
       }
       if (call.name === 'physics_control') {
         const a = call.args as { action?: string; shape?: string; count?: number; color?: string };
@@ -919,6 +1022,7 @@ export default function App() {
     dropPhysicsShapes,
     enqueueVoiceShape,
     handlePhysicsSupernova,
+    setFaceFilter,
     setGravityPreset,
     showObjectLabel,
     startMorphShape,
@@ -1137,11 +1241,36 @@ export default function App() {
       ctx.fillRect(0, 0, out.width, out.height);
     }
     ctx.drawImage(drawCanvas, 0, 0);
+    if (lastFaceLandmarksRef.current && faceFiltersRef.current.length > 0) {
+      drawFaceFilters(
+        ctx,
+        lastFaceLandmarksRef.current,
+        faceFiltersRef.current,
+        eyeStateRef.current,
+        out.width,
+        out.height,
+        settingsRef.current.mirrorCamera,
+        performance.now(),
+        [],
+        false,
+      );
+    }
     if (physicsBodiesRef.current.length > 0) {
       drawPhysicsScene(ctx, physicsBodiesRef.current, [], blackHoleRef.current, null);
     }
     if (floatingTextsRef.current.length > 0) {
       drawFloatingTexts(ctx, floatingTextsRef.current, out.width, out.height, performance.now());
+    }
+    if (liveCaptionRef.current && settingsRef.current.captionStyle !== 'off') {
+      drawKineticCaption(
+        ctx,
+        liveCaptionRef.current,
+        settingsRef.current.captionStyle,
+        out.width,
+        out.height,
+        getActiveBrushPreset().color,
+        performance.now(),
+      );
     }
 
     const a = document.createElement('a');
@@ -1274,9 +1403,27 @@ export default function App() {
         // ---- FACE & EYE ANALYSIS ----
         if (face.faceLandmarks && face.faceLandmarks.length > 0) {
           faceDetected = true;
+          const lm = face.faceLandmarks[0];
+          lastFaceLandmarksRef.current = lm;
           const blendshapes = face.faceBlendshapes?.[0]?.categories;
-          const eye = analyzeFaceAndEyes(face.faceLandmarks[0], blendshapes, s.mirrorCamera);
+          const eye = analyzeFaceAndEyes(lm, blendshapes, s.mirrorCamera);
           eyeStateRef.current = eye;
+
+          // Face-locked AR filters & accessories (crown, shades, lasers, halo, horns, cat, cyber HUD)
+          if (faceFiltersRef.current.length > 0) {
+            drawFaceFilters(
+              fxCtx,
+              lm,
+              faceFiltersRef.current,
+              eye,
+              width,
+              height,
+              s.mirrorCamera,
+              now,
+              particlesRef.current,
+              s.enableParticles,
+            );
+          }
 
           if (s.showGazeReticle) {
             drawEyeOverlay(fxCtx, eye, width, height, s.mirrorCamera, activePreset.color);
@@ -1665,6 +1812,19 @@ export default function App() {
         drawObjectLabels(fxCtx, objectLabelsRef.current, width, height, now);
       }
 
+      // Render creative live kinetic voice subtitles synced to Aoede's speech
+      if (liveCaptionRef.current && s.captionStyle !== 'off') {
+        drawKineticCaption(
+          fxCtx,
+          liveCaptionRef.current,
+          s.captionStyle,
+          width,
+          height,
+          getActiveBrushPreset().color,
+          now,
+        );
+      }
+
       updateAndDrawShockwaves(fxCtx, shockwavesRef.current);
       updateAndDrawParticles(fxCtx, particlesRef.current);
 
@@ -1949,7 +2109,7 @@ export default function App() {
       {/* Bottom Floating Studio Dock */}
       {cameraActive && (
         <div className="hud-bottom">
-          {liveState === 'live' && latestAiTranscript && (
+          {liveState === 'live' && settings.captionStyle === 'off' && latestAiTranscript && (
             <div className="live-caption-bar">
               {aiSpeaking ? (
                 <span className="wave-bars" style={{ color: '#38f8ff' }}>
@@ -2073,6 +2233,50 @@ export default function App() {
             >
               <Orbit size={14} /> <span className="btn-label">Physics</span>
             </button>
+            <div className="popover-anchor">
+              <button
+                className={`icon-btn ${activeFilters.length > 0 || showFilterMenu ? 'active' : ''}`}
+                onClick={() => {
+                  setShowFilterMenu((v) => !v);
+                  setShowViewMenu(false);
+                }}
+                title="Face-locked AR Filters & Accessories"
+              >
+                <Crown size={14} />{' '}
+                <span className="btn-label">
+                  AR{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''}
+                </span>
+              </button>
+              {showFilterMenu && (
+                <div className="filter-popover">
+                  <div className="guide-title">Face-Locked AR Filters</div>
+                  <div className="filter-grid">
+                    {FACE_FILTER_OPTIONS.map((opt) => {
+                      const on = activeFilters.some((f) => f.id === opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          className={`filter-tile ${on ? 'on' : ''}`}
+                          onClick={() => toggleFaceFilter(opt.id)}
+                        >
+                          <span className="filter-emoji">{opt.emoji}</span>
+                          <span>{opt.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeFilters.length > 0 && (
+                    <button
+                      className="menu-row"
+                      style={{ marginTop: 6, justifyContent: 'center', color: '#ff8ea3' }}
+                      onClick={() => setFaceFilter('all_off')}
+                    >
+                      Remove All Filters
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               className="icon-btn"
               onClick={handleQuickMorph}
@@ -2156,6 +2360,19 @@ export default function App() {
                   >
                     <span className="menu-row-left"><FlipHorizontal size={13} /> Mirror Cam</span>
                     <span className="menu-state">{settings.mirrorCamera ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.captionStyle !== 'off' ? 'on' : ''}`}
+                    onClick={() => {
+                      const order: CaptionStyleMode[] = ['kinetic', 'subtitle', 'typewriter', 'off'];
+                      setSettings((s) => ({
+                        ...s,
+                        captionStyle: order[(order.indexOf(s.captionStyle) + 1) % order.length],
+                      }));
+                    }}
+                  >
+                    <span className="menu-row-left"><Type size={13} /> Live Captions</span>
+                    <span className="menu-state">{settings.captionStyle.toUpperCase()}</span>
                   </button>
                 </div>
               )}
