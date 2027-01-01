@@ -199,16 +199,19 @@ export async function requestGeminiSnapshotReaction(input: {
     modelUsed?: string;
   };
 
+  const isFallback = Boolean(data.modelUsed?.startsWith('fallback:'));
+  const cleanModel = data.modelUsed?.replace(/^(models\/|fallback:)/, '') ?? 'FLASH';
+
   return {
     id: `gem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     text: `${data.vibeEmoji ? `${data.vibeEmoji} ` : ''}${data.comment}`,
-    badge: `GEMINI · ${data.modelUsed?.replace(/^models\//, '') ?? 'FLASH'}`,
+    badge: isFallback ? `FAILOVER · ${cleanModel}` : `GEMINI · ${cleanModel}`,
     shapeGuess: data.shapeGuess || shape,
     timestamp: Date.now(),
     snapshotDataUrl: input.snapshotDataUrl,
     suggestedPresetId: data.suggestedPresetId,
     modelUsed: data.modelUsed,
-    fallbackUsed: false,
+    fallbackUsed: isFallback,
   };
 }
 
@@ -220,15 +223,19 @@ export function speakReaction(text: string): void {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(clean);
     const voices = window.speechSynthesis.getVoices();
-    const hindiOrIndian =
+    const preferredFemaleNames = /neerja|swara|heera|kalpana|ananya|zira|aria|samantha|victoria|google.*hindi|female/i;
+    const femaleIndia =
+      voices.find((v) => /hi-in|en-in/i.test(v.lang) && preferredFemaleNames.test(v.name)) ??
+      voices.find((v) => preferredFemaleNames.test(v.name)) ??
       voices.find((v) => v.lang.toLowerCase().startsWith('hi-in')) ??
       voices.find((v) => v.lang.toLowerCase().startsWith('en-in')) ??
       voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-    if (hindiOrIndian) {
-      utter.voice = hindiOrIndian;
+    if (femaleIndia) {
+      utter.voice = femaleIndia;
     }
-    utter.rate = 1.04;
-    utter.pitch = 1.02;
+    utter.rate = 0.96;
+    utter.pitch = 1.04;
+    utter.volume = 0.88;
     window.speechSynthesis.speak(utter);
   } catch {
     // ignore

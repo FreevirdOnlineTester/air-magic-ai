@@ -5,13 +5,17 @@ import {
   Eye,
   FlipHorizontal,
   Hand,
+  HelpCircle,
   Loader2,
   Mic,
   MicOff,
+  Orbit,
+  PlusCircle,
   Radio,
   RotateCcw,
   ScanEye,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Type,
@@ -19,6 +23,7 @@ import {
   VolumeX,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import { GeminiLiveClient, type LiveConnectionState, type LiveToolCall } from './ai/geminiLiveClient';
 import type {
@@ -59,6 +64,17 @@ import {
   type DrawShapeArgs,
 } from './canvas/shapeGenerator';
 import { LiveAiDrawer } from './components/LiveAiDrawer';
+import {
+  createBodyFromStroke,
+  drawPhysicsScene,
+  spawnPhysicsPreset,
+  stepPhysics,
+  triggerSupernova,
+  type BlackHoleState,
+  type GravityMode,
+  type HandForceInput,
+  type PhysicsBody,
+} from './physics/physicsEngine';
 import {
   BRUSH_PRESETS,
   type AppSettings,
@@ -111,7 +127,11 @@ const DEFAULT_AI_STATUS: ServerAiStatus = {
   visionModel: 'gemini-flash-latest',
   liveModel: 'gemini-3.8-live',
   persona: 'roast',
-  voice: 'Puck',
+  voice: 'Aoede',
+  fallbackConfigured: false,
+  fallbackKeyHint: '',
+  fallbackBaseUrl: '',
+  fallbackModel: '',
 };
 
 export default function App() {
@@ -149,6 +169,21 @@ export default function App() {
   const shockwavesRef = useRef<Shockwave[]>([]);
   const objectLabelsRef = useRef<ObjectLabel[]>([]);
   const floatingTextsRef = useRef<FloatingText[]>([]);
+  const physicsEnabledRef = useRef(false);
+  const physicsBodiesRef = useRef<PhysicsBody[]>([]);
+  const physicsGrabbedIdRef = useRef<string | null>(null);
+  const gravityModeRef = useRef<GravityMode>('earth');
+  const blackHoleRef = useRef<BlackHoleState>({
+    active: false,
+    x: 0,
+    y: 0,
+    radius: 64,
+    phase: 0,
+    prevDistance: 0,
+  });
+  const prevHandPosRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+  const lastPhysicsFrameRef = useRef(performance.now());
+  const lastBounceSfxRef = useRef(0);
   const filterRef = useRef(new PointOneEuroFilter(60, 1.35, 0.015, 1.0));
   const lastVideoTimeRef = useRef(-1);
   const frameCountRef = useRef(0);
@@ -182,6 +217,10 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [showTextBar, setShowTextBar] = useState(false);
   const [manualText, setManualText] = useState('');
+  const [physicsEnabled, setPhysicsEnabled] = useState(false);
+  const [gravityMode, setGravityMode] = useState<GravityMode>('earth');
+  const [showGuide, setShowGuide] = useState(false);
+  const [showViewMenu, setShowViewMenu] = useState(false);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [aiStatus, setAiStatus] = useState<ServerAiStatus>(DEFAULT_AI_STATUS);
   const [liveState, setLiveState] = useState<LiveConnectionState>('disconnected');
@@ -344,6 +383,8 @@ export default function App() {
       activeStrokeRef.current = null;
       autoDrawQueueRef.current = [];
       morphJobRef.current = null;
+      physicsBodiesRef.current = [];
+      physicsGrabbedIdRef.current = null;
       objectLabelsRef.current = [];
       floatingTextsRef.current = [];
       hasReactedForCurrentInkRef.current = true;
@@ -486,7 +527,7 @@ export default function App() {
       );
       return;
     }
-    if (!aiStatusRef.current.configured) {
+    if (!aiStatusRef.current.configured && !aiStatusRef.current.fallbackConfigured) {
       setShowAiDrawer(true);
       return;
     }
@@ -693,10 +734,150 @@ export default function App() {
     startMorphShape({ toShape: next.shape, color: next.color, size: 'large', durationMs: 1050 });
   }, [startMorphShape]);
 
+  const dropPhysicsShapes = useCallback(
+    (shape = 'random', count = 4, colorHint?: string) => {
+      const canvas = drawCanvasRef.current;
+      const width = canvas?.width || window.innerWidth;
+      const height = canvas?.height || window.innerHeight;
+      const pool = ['star', 'heart', 'portal', 'diamond', 'circle', 'triangle', 'crown', 'lightning'];
+      const colorPool = ['cyan', 'magenta', 'gold', 'emerald', 'violet', 'orange', 'lime', 'prism'];
+      const safeCount = Math.max(1, Math.min(8, Math.round(count)));
+
+      for (let i = 0; i < safeCount; i++) {
+        const sName =
+          shape === 'random' ? pool[Math.floor(Math.random() * pool.length)] : shape;
+        const cName = colorHint || colorPool[Math.floor(Math.random() * colorPool.length)];
+        const body = spawnPhysicsPreset(sName, cName, width, height);
+        if (body) {
+          physicsBodiesRef.current.push(body);
+        }
+      }
+      // Cap total physics bodies for silky 60 FPS
+      if (physicsBodiesRef.current.length > 26) {
+        physicsBodiesRef.current.splice(0, physicsBodiesRef.current.length - 26);
+      }
+      sfx.playBurst();
+      emitEvent('WOW_BURST', `DROPPED ${safeCount} PHYSICS SHAPE${safeCount > 1 ? 'S' : ''}!`);
+      setHud((prev) => ({
+        ...prev,
+        strokeCount: strokesRef.current.length + physicsBodiesRef.current.length,
+        lastEvent: lastEventRef.current,
+      }));
+    },
+    [emitEvent],
+  );
+
+  const togglePhysicsMode = useCallback(
+    (force?: boolean) => {
+      const next = force ?? !physicsEnabledRef.current;
+      physicsEnabledRef.current = next;
+      setPhysicsEnabled(next);
+      lastPhysicsFrameRef.current = performance.now();
+
+      if (next) {
+        // Convert all current static strokes into live bouncing physics bodies!
+        if (strokesRef.current.length > 0) {
+          for (const s of strokesRef.current) {
+            const b = createBodyFromStroke(s);
+            if (b) physicsBodiesRef.current.push(b);
+          }
+          strokesRef.current = [];
+          activeStrokeRef.current = null;
+          autoDrawQueueRef.current = [];
+          morphJobRef.current = null;
+          redrawPersistentLayer();
+        }
+        // If canvas was blank, auto-drop 4 glowing shapes for instant fun!
+        if (physicsBodiesRef.current.length === 0) {
+          dropPhysicsShapes('random', 4);
+        } else {
+          sfx.playBurst();
+          emitEvent('WOW_BURST', 'PHYSICS ON! Grab / Push / 2-Hand Vortex');
+        }
+      } else {
+        physicsGrabbedIdRef.current = null;
+        blackHoleRef.current.active = false;
+        emitEvent('WOW_BURST', 'PHYSICS PAUSED');
+      }
+      setHud((prev) => ({
+        ...prev,
+        strokeCount: strokesRef.current.length + physicsBodiesRef.current.length,
+        lastEvent: lastEventRef.current,
+      }));
+    },
+    [dropPhysicsShapes, emitEvent, redrawPersistentLayer],
+  );
+
+  const handlePhysicsSupernova = useCallback(() => {
+    const canvas = drawCanvasRef.current;
+    const cx = (canvas?.width || window.innerWidth) * 0.5;
+    const cy = (canvas?.height || window.innerHeight) * 0.45;
+    triggerSupernova(
+      physicsBodiesRef.current,
+      cx,
+      cy,
+      particlesRef.current,
+      shockwavesRef.current,
+      1150,
+    );
+    sfx.playClearBoom();
+    emitEvent('WOW_BURST', 'SUPERNOVA BLAST!');
+  }, [emitEvent]);
+
+  const setGravityPreset = useCallback(
+    (mode: GravityMode) => {
+      gravityModeRef.current = mode;
+      setGravityMode(mode);
+      sfx.playColorSwitch();
+      const label = mode === 'zero' ? 'ZERO GRAVITY' : mode === 'anti' ? 'ANTI-GRAVITY' : 'EARTH GRAVITY';
+      emitEvent('WOW_BURST', label);
+    },
+    [emitEvent],
+  );
+
   useEffect(() => {
     toolHandlerRef.current = (call: LiveToolCall) => {
       if (call.name === 'draw_shape') {
-        return enqueueVoiceShape(call.args as unknown as DrawShapeArgs);
+        const res = enqueueVoiceShape(call.args as unknown as DrawShapeArgs);
+        return res;
+      }
+      if (call.name === 'physics_control') {
+        const a = call.args as { action?: string; shape?: string; count?: number; color?: string };
+        const act = String(a.action || 'enable').toLowerCase();
+        if (act === 'enable') {
+          togglePhysicsMode(true);
+          return { ok: true, message: 'Doctor Strange Physics Mode enabled!' };
+        }
+        if (act === 'disable') {
+          togglePhysicsMode(false);
+          return { ok: true, message: 'Physics Mode disabled.' };
+        }
+        if (act === 'zero_g') {
+          if (!physicsEnabledRef.current) togglePhysicsMode(true);
+          setGravityPreset('zero');
+          return { ok: true, message: 'Zero gravity enabled!' };
+        }
+        if (act === 'anti_g') {
+          if (!physicsEnabledRef.current) togglePhysicsMode(true);
+          setGravityPreset('anti');
+          return { ok: true, message: 'Anti-gravity enabled!' };
+        }
+        if (act === 'earth_g') {
+          if (!physicsEnabledRef.current) togglePhysicsMode(true);
+          setGravityPreset('earth');
+          return { ok: true, message: 'Earth gravity restored!' };
+        }
+        if (act === 'explode') {
+          if (!physicsEnabledRef.current) togglePhysicsMode(true);
+          handlePhysicsSupernova();
+          return { ok: true, message: 'Triggered supernova explosion!' };
+        }
+        if (act === 'drop_shapes') {
+          if (!physicsEnabledRef.current) togglePhysicsMode(true);
+          dropPhysicsShapes(a.shape || 'random', Number(a.count) || 4, a.color);
+          return { ok: true, message: `Dropped ${Number(a.count) || 4} physics shapes!` };
+        }
+        return { ok: false, message: `Unknown physics action: ${act}` };
       }
       if (call.name === 'morph_shape') {
         return startMorphShape(call.args as {
@@ -733,7 +914,17 @@ export default function App() {
       }
       return { ok: false, message: `Unknown tool: ${call.name}` };
     };
-  }, [addFloatingText, enqueueVoiceShape, showObjectLabel, startMorphShape, triggerClear]);
+  }, [
+    addFloatingText,
+    dropPhysicsShapes,
+    enqueueVoiceShape,
+    handlePhysicsSupernova,
+    setGravityPreset,
+    showObjectLabel,
+    startMorphShape,
+    togglePhysicsMode,
+    triggerClear,
+  ]);
 
   const cycleBrush = useCallback(
     (label: string, eventType: ExpressionEvent['type']) => {
@@ -770,8 +961,9 @@ export default function App() {
     const compositedDataUrl = captureCompositedDataUrl(640, 360, 0.72) ?? undefined;
 
     try {
-      const msg = aiStatusRef.current.configured
-        ? await requestGeminiSnapshotReaction({
+      const msg =
+        aiStatusRef.current.configured || aiStatusRef.current.fallbackConfigured
+          ? await requestGeminiSnapshotReaction({
             strokes: strokesRef.current,
             eye: eyeStateRef.current,
             snapshotDataUrl,
@@ -823,6 +1015,9 @@ export default function App() {
       liveModel: string;
       persona: AiPersonaId;
       voice: GeminiVoiceName;
+      fallbackBaseUrl?: string;
+      fallbackApiKey?: string;
+      fallbackModel?: string;
     }): Promise<boolean> => {
       try {
         const res = await fetch('/api/config', {
@@ -839,6 +1034,10 @@ export default function App() {
           liveModel: data.liveModel,
           persona: data.persona,
           voice: data.voice,
+          fallbackConfigured: data.fallbackConfigured,
+          fallbackKeyHint: data.fallbackKeyHint,
+          fallbackBaseUrl: data.fallbackBaseUrl,
+          fallbackModel: data.fallbackModel,
         });
         return true;
       } catch {
@@ -847,6 +1046,20 @@ export default function App() {
     },
     [],
   );
+
+  const handleClearFallback = useCallback(async () => {
+    const res = await fetch('/api/config/fallback-key', { method: 'DELETE' });
+    if (res.ok) {
+      const data = (await res.json()) as ServerAiStatus;
+      setAiStatus((prev) => ({
+        ...prev,
+        fallbackConfigured: data.fallbackConfigured,
+        fallbackKeyHint: data.fallbackKeyHint,
+        fallbackBaseUrl: data.fallbackBaseUrl,
+        fallbackModel: data.fallbackModel,
+      }));
+    }
+  }, []);
 
   const handleClearAiKey = useCallback(async () => {
     liveClientRef.current?.disconnect();
@@ -924,6 +1137,9 @@ export default function App() {
       ctx.fillRect(0, 0, out.width, out.height);
     }
     ctx.drawImage(drawCanvas, 0, 0);
+    if (physicsBodiesRef.current.length > 0) {
+      drawPhysicsScene(ctx, physicsBodiesRef.current, [], blackHoleRef.current, null);
+    }
     if (floatingTextsRef.current.length > 0) {
       drawFloatingTexts(ctx, floatingTextsRef.current, out.width, out.height, performance.now());
     }
@@ -1044,6 +1260,7 @@ export default function App() {
       let handsDetected = 0;
       let secondHandActive = false;
       let faceDetected = false;
+      const frameHandForces: HandForceInput[] = [];
 
       fxCtx.clearRect(0, 0, width, height);
 
@@ -1123,11 +1340,32 @@ export default function App() {
           const primaryHand = hands.landmarks[0];
           const secondaryHand = hands.landmarks[1];
 
+          // Record hand force points + velocities for Doctor Strange Physics Mode
+          hands.landmarks.slice(0, 2).forEach((hl, hIdx) => {
+            const hGesture = classifyHandGesture(hl);
+            const anchorIdx = hGesture === 'PINCH' ? 8 : 9;
+            const hx = mapLandmarkX(hl[anchorIdx].x, width, s.mirrorCamera);
+            const hy = hl[anchorIdx].y * height;
+            const prev = prevHandPosRef.current[hIdx];
+            let vx = 0;
+            let vy = 0;
+            if (prev && now > prev.t) {
+              const dtSec = Math.max(0.008, (now - prev.t) / 1000);
+              vx = (hx - prev.x) / dtSec;
+              vy = (hy - prev.y) / dtSec;
+            }
+            prevHandPosRef.current[hIdx] = { x: hx, y: hy, t: now };
+            frameHandForces.push({ x: hx, y: hy, vx, vy, gesture: hGesture });
+          });
+
+          // Second hand pinch distance smoothly adjusts brush size (only outside Physics Mode)
           if (secondaryHand) {
             secondHandActive = true;
-            const pinchRatio = getPinchDistance(secondaryHand);
-            const targetSize = Math.round(Math.max(3, Math.min(26, pinchRatio * 22)));
-            brushSizeRef.current = Math.round(brushSizeRef.current * 0.78 + targetSize * 0.22);
+            if (!physicsEnabledRef.current) {
+              const pinchRatio = getPinchDistance(secondaryHand);
+              const targetSize = Math.round(Math.max(3, Math.min(26, pinchRatio * 22)));
+              brushSizeRef.current = Math.round(brushSizeRef.current * 0.78 + targetSize * 0.22);
+            }
 
             if (s.showSkeleton) {
               drawHandSkeleton(fxCtx, secondaryHand, width, height, s.mirrorCamera, '#ffcf48', false);
@@ -1195,12 +1433,24 @@ export default function App() {
             lastDrawEndedAtRef.current = null;
           } else {
             if (activeStrokeRef.current) {
+              const finished = activeStrokeRef.current;
               activeStrokeRef.current = null;
+              // In Physics Mode, freshly drawn air strokes immediately fall alive!
+              if (physicsEnabledRef.current && finished.points.length >= 4) {
+                const body = createBodyFromStroke(finished);
+                if (body) {
+                  physicsBodiesRef.current.push(body);
+                  if (physicsBodiesRef.current.length > 26) physicsBodiesRef.current.shift();
+                  strokesRef.current = strokesRef.current.filter((st) => st.id !== finished.id);
+                  redrawPersistentLayer();
+                  sfx.playColorSwitch();
+                }
+              }
               lastDrawEndedAtRef.current = now;
               filterRef.current.reset();
             }
 
-            if (gesture === 'PEACE' && now - cooldownRef.current.peace > 1250) {
+            if (!physicsEnabledRef.current && gesture === 'PEACE' && now - cooldownRef.current.peace > 1250) {
               cooldownRef.current.peace = now;
               cycleBrush('PEACE SIGN', 'PEACE_STYLE');
               if (s.enableParticles) {
@@ -1215,7 +1465,8 @@ export default function App() {
               }
             }
 
-            if (gesture === 'PALM' && now - cooldownRef.current.clear > 1500) {
+            // In Physics Mode, Open Palm is Force Push (not canvas wipe!)
+            if (!physicsEnabledRef.current && gesture === 'PALM' && now - cooldownRef.current.clear > 1500) {
               if (palmHoldStartRef.current === null) {
                 palmHoldStartRef.current = now;
               }
@@ -1295,6 +1546,15 @@ export default function App() {
         redrawPersistentLayer();
         if (job.nextIdx >= job.target.points.length) {
           autoDrawQueueRef.current.shift();
+          if (physicsEnabledRef.current) {
+            const body = createBodyFromStroke(job.current);
+            if (body) {
+              physicsBodiesRef.current.push(body);
+              if (physicsBodiesRef.current.length > 26) physicsBodiesRef.current.shift();
+              strokesRef.current = strokesRef.current.filter((st) => st.id !== job.current.id);
+              redrawPersistentLayer();
+            }
+          }
           if (autoDrawQueueRef.current.length === 0 && lastPt && settingsRef.current.enableParticles) {
             shockwavesRef.current.push({
               x: lastPt.x,
@@ -1354,6 +1614,44 @@ export default function App() {
           sfx.playBurst();
           morphJobRef.current = null;
         }
+      }
+
+      // Step & draw Doctor Strange Gesture Physics & Gravity Sandbox at 60 FPS
+      if (physicsEnabledRef.current) {
+        const dt = Math.min(0.033, Math.max(0.008, (now - lastPhysicsFrameRef.current) / 1000));
+        lastPhysicsFrameRef.current = now;
+
+        const physRes = stepPhysics({
+          bodies: physicsBodiesRef.current,
+          hands: frameHandForces,
+          blackHole: blackHoleRef.current,
+          grabbedId: physicsGrabbedIdRef.current,
+          gravityMode: gravityModeRef.current,
+          width,
+          height,
+          dt,
+          particles: particlesRef.current,
+          shockwaves: shockwavesRef.current,
+          enableParticles: settingsRef.current.enableParticles,
+          onBounce: () => {
+            if (now - lastBounceSfxRef.current > 120) {
+              lastBounceSfxRef.current = now;
+              sfx.playReactionPop();
+            }
+          },
+          onSupernova: () => {
+            sfx.playClearBoom();
+            emitEvent('WOW_BURST', 'SUPERNOVA EXPLOSION!');
+          },
+        });
+        physicsGrabbedIdRef.current = physRes.grabbedId;
+        drawPhysicsScene(
+          fxCtx,
+          physicsBodiesRef.current,
+          frameHandForces,
+          blackHoleRef.current,
+          physicsGrabbedIdRef.current,
+        );
       }
 
       // Render persistent glowing neon texts written by voice or manual input
@@ -1446,10 +1744,11 @@ export default function App() {
       <canvas ref={drawCanvasRef} className="stage-canvas" />
       <canvas ref={fxCanvasRef} className="stage-canvas" />
       <div className="stage-vignette" />
+      <div className="stage-frame-corners" />
 
       {/* Top HUD */}
       <div className="hud-top">
-        <div className="glass-bar">
+        <div className="glass-pill brand-cluster">
           <div className="brand-mark">
             <span
               className="brand-dot"
@@ -1460,19 +1759,29 @@ export default function App() {
             />
             <span>AIR MAGIC AI</span>
           </div>
+          <div className="hud-divider" />
           <div className="status-pills">
             <span className={`pill ${cameraActive ? 'active' : ''}`}>
-              {hud.backendMode ?? 'LOCAL'} · {hud.fps || 0} FPS
+              {hud.backendMode ?? 'LOCAL'} · {hud.fps || 0}
             </span>
             <span className={`pill ${hud.handsDetected > 0 ? 'active' : ''}`}>
-              <Hand size={12} /> {hud.gesture}
+              <Hand size={11} /> {hud.gesture}
             </span>
             <span className={`pill ${hud.faceDetected ? 'gold' : ''}`}>
-              <Eye size={12} /> {hud.eye.gaze}
+              <Eye size={11} /> {hud.eye.gaze}
             </span>
             {liveState === 'live' && (
               <span className="pill live-on">
-                <Radio size={11} /> {aiSpeaking ? 'SPEAKING' : 'LIVE VOICE'}
+                {aiSpeaking ? (
+                  <span className="wave-bars">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                ) : (
+                  <Radio size={11} />
+                )}
+                {aiSpeaking ? 'SPEAKING' : 'LIVE'}
                 <span className="pill-mic-track">
                   <span
                     className="pill-mic-fill"
@@ -1484,37 +1793,92 @@ export default function App() {
           </div>
         </div>
 
-        <div className="glass-bar">
+        <div className="glass-pill">
           <button
-            className="icon-btn"
+            className="icon-btn round"
             onClick={handleUndo}
             disabled={hud.strokeCount === 0}
-            title="Undo last stroke"
+            title="Undo"
           >
-            <RotateCcw size={14} /> Undo
+            <RotateCcw size={14} />
           </button>
           <button
-            className="icon-btn danger"
+            className="icon-btn round danger"
             onClick={() => triggerClear()}
             disabled={hud.strokeCount === 0}
             title="Clear canvas"
           >
-            <Trash2 size={14} /> Clear
+            <Trash2 size={14} />
           </button>
           <button
-            className="icon-btn"
+            className="icon-btn round"
             onClick={handleSavePng}
             disabled={!cameraActive}
             title="Save PNG snapshot"
           >
             <Download size={14} />
           </button>
+
+          {cameraActive && (
+            <div className="popover-anchor">
+              <button
+                className={`icon-btn round ${showGuide ? 'active' : ''}`}
+                onClick={() => setShowGuide((v) => !v)}
+                title="Gestures & Voice Commands"
+              >
+                <HelpCircle size={15} />
+              </button>
+              {showGuide && (
+                <div className="guide-popover">
+                  <div className="guide-title">Gestures, Eyes & Voice</div>
+                  <div className="guide-list">
+                    <div className="guide-item"><span>☝ Index Up</span><span>DRAW</span></div>
+                    <div className="guide-item"><span>🤏 Pinch</span><span>LIFT / GRAB</span></div>
+                    <div className="guide-item"><span>✌ Peace</span><span>NEXT COLOR</span></div>
+                    <div className="guide-item"><span>🖐 Palm</span><span>CLEAR / PUSH</span></div>
+                    <div className="guide-item"><span>✊ Fist</span><span>MAGNET PULL</span></div>
+                    <div className="guide-item"><span>🙌 2 Hands</span><span>SIZE / VORTEX</span></div>
+                    <div className="guide-item"><span>😉 Wink</span><span>COLOR + FX</span></div>
+                    <div className="guide-item"><span>😄 Smile / 😮</span><span>PARTICLES</span></div>
+                    <div className="guide-item"><span>🎤 Voice</span><span>DRAW / MORPH</span></div>
+                    <div className="guide-item"><span>📦 Object</span><span>AR LABEL</span></div>
+                  </div>
+                  <div className="meter-row">
+                    <div className="meter-label">
+                      <span>SMILE</span>
+                      <span>{Math.round(hud.eye.smile * 100)}%</span>
+                    </div>
+                    <div className="meter-track">
+                      <div className="meter-fill" style={{ width: `${Math.round(hud.eye.smile * 100)}%` }} />
+                    </div>
+                  </div>
+                  <div className="meter-row">
+                    <div className="meter-label">
+                      <span>BLINK L/R</span>
+                      <span>
+                        {Math.round(hud.eye.leftBlink * 100)}/{Math.round(hud.eye.rightBlink * 100)}
+                      </span>
+                    </div>
+                    <div className="meter-track">
+                      <div
+                        className="meter-fill"
+                        style={{
+                          width: `${Math.round(Math.max(hud.eye.leftBlink, hud.eye.rightBlink) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
-            className={`icon-btn primary ${liveState === 'live' ? 'live-btn-active' : ''}`}
+            className={`icon-btn accent ${liveState === 'live' ? 'active' : ''}`}
             onClick={() => setShowAiDrawer(true)}
-            title="Open Gemini Live AI Studio"
+            title="Gemini Live AI Studio"
           >
-            <Sparkles size={14} /> {aiStatus.configured ? 'Gemini Live' : 'Setup AI'}
+            <Sparkles size={13} /> {aiStatus.configured ? 'Live AI' : 'Setup AI'}
           </button>
         </div>
       </div>
@@ -1522,7 +1886,7 @@ export default function App() {
       {/* Transient Gesture / Eye Event Toast */}
       {hud.lastEvent && <div className="event-toast">{hud.lastEvent.label}</div>}
 
-      {/* Left Brush Palette Dock */}
+      {/* Left Sculpted Brush Palette Capsule */}
       {cameraActive && (
         <div className="hud-left">
           <div className="dock-card">
@@ -1538,7 +1902,7 @@ export default function App() {
                         ? 'conic-gradient(#38f8ff, #a87dff, #ff52c2, #ffcf48, #4cff9f, #38f8ff)'
                         : preset.color,
                     boxShadow:
-                      !customColor && hud.brushIndex === idx ? `0 0 16px ${preset.glow}` : 'none',
+                      !customColor && hud.brushIndex === idx ? `0 0 14px ${preset.glow}` : 'none',
                   }}
                   onClick={() => {
                     customColorRef.current = null;
@@ -1550,6 +1914,7 @@ export default function App() {
                 />
               ))}
             </div>
+            <div className="dock-sep" />
             <label className="custom-color-wrap" title="Pick ANY custom color">
               <input
                 type="color"
@@ -1561,8 +1926,9 @@ export default function App() {
                   setCustomColor(hex);
                 }}
               />
-              <span>{customColor ? customColor.toUpperCase() : 'CUSTOM'}</span>
+              <span>{customColor ? customColor.toUpperCase() : 'HEX'}</span>
             </label>
+            <div className="dock-sep" />
             <div className="size-badge">{hud.brushSize}px</div>
             <input
               type="range"
@@ -1580,60 +1946,20 @@ export default function App() {
         </div>
       )}
 
-      {/* Right Gesture & Eye Guide */}
-      {cameraActive && (
-        <div className="hud-right">
-          <div className="guide-card">
-            <div className="guide-title">Gestures & Eyes</div>
-            <div className="guide-list">
-              <div className="guide-item"><span>☝ Index Up</span><span>DRAW</span></div>
-              <div className="guide-item"><span>🤏 Pinch</span><span>LIFT</span></div>
-              <div className="guide-item"><span>✌ Peace</span><span>COLOR</span></div>
-              <div className="guide-item"><span>🖐 Open Palm</span><span>HOLD CLEAR</span></div>
-              <div className="guide-item"><span>🙌 2nd Hand</span><span>BRUSH SIZE</span></div>
-              <div className="guide-item"><span>😉 Wink</span><span>NEXT BRUSH</span></div>
-              <div className="guide-item"><span>😄 Smile / 😮</span><span>FX BURST</span></div>
-              <div className="guide-item"><span>🎤 Voice</span><span>"DIL / STAR"</span></div>
-              <div className="guide-item"><span>📦 Object</span><span>AR NAME TAG</span></div>
-              <div className="guide-item"><span>✨ Say Text</span><span>"HELLO LIKH"</span></div>
-              <div className="guide-item"><span>🔄 Morph</span><span>"HEART BANA"</span></div>
-            </div>
-
-            <div className="meter-row">
-              <div className="meter-label">
-                <span>SMILE</span>
-                <span>{Math.round(hud.eye.smile * 100)}%</span>
-              </div>
-              <div className="meter-track">
-                <div className="meter-fill" style={{ width: `${Math.round(hud.eye.smile * 100)}%` }} />
-              </div>
-            </div>
-            <div className="meter-row">
-              <div className="meter-label">
-                <span>BLINK L/R</span>
-                <span>
-                  {Math.round(hud.eye.leftBlink * 100)}/{Math.round(hud.eye.rightBlink * 100)}
-                </span>
-              </div>
-              <div className="meter-track">
-                <div
-                  className="meter-fill"
-                  style={{
-                    width: `${Math.round(Math.max(hud.eye.leftBlink, hud.eye.rightBlink) * 100)}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom AI Reaction Card + Quick Toggles */}
+      {/* Bottom Floating Studio Dock */}
       {cameraActive && (
         <div className="hud-bottom">
           {liveState === 'live' && latestAiTranscript && (
             <div className="live-caption-bar">
-              <span className={`live-dot live ${aiSpeaking ? 'speaking' : ''}`} />
+              {aiSpeaking ? (
+                <span className="wave-bars" style={{ color: '#38f8ff' }}>
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              ) : (
+                <span className="live-dot live" />
+              )}
               <span>{latestAiTranscript.text}</span>
             </div>
           )}
@@ -1650,7 +1976,7 @@ export default function App() {
                 </div>
                 <div className="reaction-text">{reaction.text}</div>
               </div>
-              <button className="icon-btn" onClick={() => setReaction(null)} title="Dismiss">
+              <button className="icon-btn round" onClick={() => setReaction(null)} title="Dismiss">
                 <X size={14} />
               </button>
             </div>
@@ -1670,113 +1996,202 @@ export default function App() {
               <input
                 autoFocus
                 className="drawer-input"
-                placeholder="Type glowing neon text & hit Enter..."
+                placeholder="Type glowing neon text & press Enter..."
                 value={manualText}
                 onChange={(e) => setManualText(e.target.value)}
               />
-              <button type="submit" className="icon-btn primary">Write</button>
-              <button type="button" className="icon-btn" onClick={() => setShowTextBar(false)}>
+              <button type="submit" className="icon-btn active">Write</button>
+              <button type="button" className="icon-btn round" onClick={() => setShowTextBar(false)}>
                 <X size={13} />
               </button>
             </form>
           )}
 
-          <div className="bottom-controls">
+          {physicsEnabled && (
+            <div className="sub-dock">
+              <button
+                className={`toggle-chip ${gravityMode === 'earth' ? 'on' : ''}`}
+                onClick={() => setGravityPreset('earth')}
+              >
+                Earth G
+              </button>
+              <button
+                className={`toggle-chip ${gravityMode === 'zero' ? 'on' : ''}`}
+                onClick={() => setGravityPreset('zero')}
+              >
+                Zero-G
+              </button>
+              <button
+                className={`toggle-chip ${gravityMode === 'anti' ? 'on' : ''}`}
+                onClick={() => setGravityPreset('anti')}
+              >
+                Anti-G
+              </button>
+              <div className="hud-divider" />
+              <button
+                className="icon-btn active"
+                onClick={() => dropPhysicsShapes('random', 3)}
+                title="Drop 3 glowing physics shapes"
+              >
+                <PlusCircle size={13} /> Drop 3
+              </button>
+              <button
+                className="icon-btn danger"
+                onClick={handlePhysicsSupernova}
+                title="Trigger supernova blast"
+              >
+                <Zap size={13} /> Boom
+              </button>
+            </div>
+          )}
+
+          {/* Clean Primary Action Bar */}
+          <div className="primary-dock">
             <button
-              className={`toggle-chip ${settings.showSkeleton ? 'on' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, showSkeleton: !s.showSkeleton }))}
-            >
-              <Hand size={12} /> Skeleton
-            </button>
-            <button
-              className={`toggle-chip ${settings.showGazeReticle ? 'on' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, showGazeReticle: !s.showGazeReticle }))}
-            >
-              <Eye size={12} /> Gaze
-            </button>
-            <button
-              className={`toggle-chip ${settings.enableSfx ? 'on' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, enableSfx: !s.enableSfx }))}
-            >
-              {settings.enableSfx ? <Volume2 size={12} /> : <VolumeX size={12} />} SFX
-            </button>
-            <button
-              className={`toggle-chip ${settings.enableVoice ? 'on' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, enableVoice: !s.enableVoice }))}
-              title="Browser voice for snapshot reactions"
-            >
-              {settings.enableVoice ? <Mic size={12} /> : <MicOff size={12} />} TTS
-            </button>
-            <button
-              className={`toggle-chip ${settings.mirrorCamera ? 'on' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, mirrorCamera: !s.mirrorCamera }))}
-            >
-              <FlipHorizontal size={12} /> Mirror
-            </button>
-            <button
-              className={`icon-btn ${liveState === 'live' ? 'danger' : 'primary'}`}
+              className={`icon-btn live-cta ${liveState === 'live' ? 'is-live' : ''}`}
               onClick={handleToggleLive}
               title="Start/Stop Gemini Live voice & video duplex"
             >
-              <Radio size={13} /> {liveState === 'live' ? 'Stop' : 'Go Live'}
+              {liveState === 'live' && aiSpeaking ? (
+                <span className="wave-bars">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              ) : (
+                <Radio size={13} />
+              )}
+              <span className="btn-label">{liveState === 'live' ? 'Stop Live' : 'Go Live'}</span>
             </button>
+
+            <div className="hud-divider" />
+
             <button
-              className={`toggle-chip ${showTextBar ? 'on' : ''}`}
-              onClick={() => setShowTextBar((v) => !v)}
-              title="Type glowing text directly onto the screen"
+              className={`icon-btn ${physicsEnabled ? 'active' : ''}`}
+              onClick={() => togglePhysicsMode()}
+              title="Doctor Strange Physics & Gravity Sandbox"
             >
-              <Type size={12} /> Text
+              <Orbit size={14} /> <span className="btn-label">Physics</span>
             </button>
             <button
-              className="icon-btn primary"
+              className="icon-btn"
               onClick={handleQuickMorph}
-              title="Smoothly morph current shape into next neon shape"
+              title="Morph current shape into next neon shape"
             >
-              <Shuffle size={13} /> Morph
+              <Shuffle size={13} /> <span className="btn-label">Morph</span>
             </button>
             <button
-              className="icon-btn primary"
+              className="icon-btn"
               onClick={() => void handleScanObject()}
               disabled={scanning}
-              title="Identify object in front of camera with AR label"
+              title="Scan object with AR label"
             >
-              {scanning ? <Loader2 size={13} className="spin" /> : <ScanEye size={13} />} Scan
+              {scanning ? <Loader2 size={13} className="spin" /> : <ScanEye size={14} />}{' '}
+              <span className="btn-label">Scan</span>
             </button>
             <button
-              className="icon-btn primary"
+              className={`icon-btn ${showTextBar ? 'active' : ''}`}
+              onClick={() => setShowTextBar((v) => !v)}
+              title="Write glowing neon text"
+            >
+              <Type size={14} /> <span className="btn-label">Text</span>
+            </button>
+            <button
+              className="icon-btn"
               onClick={() => void triggerReaction()}
               disabled={hud.strokeCount === 0 || reacting}
+              title="Get AI reaction on current canvas"
             >
-              {reacting ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />} React
+              {reacting ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}{' '}
+              <span className="btn-label">React</span>
             </button>
+
+            <div className="hud-divider" />
+
+            <div className="popover-anchor">
+              <button
+                className={`icon-btn round ${showViewMenu ? 'active' : ''}`}
+                onClick={() => setShowViewMenu((v) => !v)}
+                title="View & audio toggles"
+              >
+                <SlidersHorizontal size={14} />
+              </button>
+              {showViewMenu && (
+                <div className="view-popover">
+                  <button
+                    className={`menu-row ${settings.showSkeleton ? 'on' : ''}`}
+                    onClick={() => setSettings((s) => ({ ...s, showSkeleton: !s.showSkeleton }))}
+                  >
+                    <span className="menu-row-left"><Hand size={13} /> Hand Skeleton</span>
+                    <span className="menu-state">{settings.showSkeleton ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.showGazeReticle ? 'on' : ''}`}
+                    onClick={() => setSettings((s) => ({ ...s, showGazeReticle: !s.showGazeReticle }))}
+                  >
+                    <span className="menu-row-left"><Eye size={13} /> Gaze Reticle</span>
+                    <span className="menu-state">{settings.showGazeReticle ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.enableSfx ? 'on' : ''}`}
+                    onClick={() => setSettings((s) => ({ ...s, enableSfx: !s.enableSfx }))}
+                  >
+                    <span className="menu-row-left">
+                      {settings.enableSfx ? <Volume2 size={13} /> : <VolumeX size={13} />} Sound FX
+                    </span>
+                    <span className="menu-state">{settings.enableSfx ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.enableVoice ? 'on' : ''}`}
+                    onClick={() => setSettings((s) => ({ ...s, enableVoice: !s.enableVoice }))}
+                  >
+                    <span className="menu-row-left">
+                      {settings.enableVoice ? <Mic size={13} /> : <MicOff size={13} />} Snapshot TTS
+                    </span>
+                    <span className="menu-state">{settings.enableVoice ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.mirrorCamera ? 'on' : ''}`}
+                    onClick={() => setSettings((s) => ({ ...s, mirrorCamera: !s.mirrorCamera }))}
+                  >
+                    <span className="menu-row-left"><FlipHorizontal size={13} /> Mirror Cam</span>
+                    <span className="menu-state">{settings.mirrorCamera ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Launch Screen */}
+      {/* Cinematic Launch Screen */}
       {!cameraActive && (
         <div className="overlay-center">
           <div className="launch-card">
             <div className="launch-badge">
-              <Sparkles size={13} /> PHASE 3 READY · GEMINI LIVE + LOCAL 60 FPS
+              <Sparkles size={12} /> 60 FPS VISION · GEMINI LIVE STUDIO
             </div>
-            <h1 className="launch-title">Draw in the Air. Talk Live With AI.</h1>
+            <h1 className="launch-title">
+              Draw in the Air.
+              <br />
+              <span className="title-gradient">Command With AI.</span>
+            </h1>
             <p className="launch-sub">
-              60 FPS hand gestures, iris gaze tracking, wink/smile FX, One Euro Filter neon
-              drawing — plus full-duplex Gemini Live voice & vision reactions.
+              Hand-tracked neon canvas, real-time shape morphing, Doctor Strange gravity physics,
+              AR object scanning, and soft female Gemini Live voice in one clean studio.
             </p>
             <div className="launch-features">
               <div className="feature-box">
-                <strong>☝ Air Canvas</strong>
-                <span>Index up to draw, pinch to lift, palm hold to shockwave clear.</span>
+                <strong>✨ Air & Morph</strong>
+                <span>12 neon colors, custom hex, 21 voice shapes & smooth morphing.</span>
               </div>
               <div className="feature-box">
-                <strong>👁 Eye & Face FX</strong>
-                <span>Iris gaze lock, wink to switch brush, smile/wow particle bursts.</span>
+                <strong>🌀 Physics FX</strong>
+                <span>Grab & fling, palm force push, fist pull & 2-hand black hole.</span>
               </div>
               <div className="feature-box">
-                <strong>🎙 Gemini Live</strong>
-                <span>Real Hinglish voice + 1 FPS video reaction & doodle guessing.</span>
+                <strong>🎙 Live Vision</strong>
+                <span>Soft Aoede voice, AR object labels & typewriter neon text.</span>
               </div>
             </div>
             <button
@@ -1814,6 +2229,7 @@ export default function App() {
         transcripts={transcripts}
         onSaveConfig={handleSaveAiConfig}
         onClearKey={handleClearAiKey}
+        onClearFallback={handleClearFallback}
         onToggleLive={handleToggleLive}
         onToggleMicMute={handleToggleMicMute}
       />

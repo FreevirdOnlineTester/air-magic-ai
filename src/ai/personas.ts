@@ -17,11 +17,11 @@ export const PERSONA_OPTIONS: PersonaOption[] = [
 ];
 
 export const VOICE_OPTIONS: Array<{ id: GeminiVoiceName; note: string }> = [
+  { id: 'Aoede', note: 'Soft, warm female (Default)' },
+  { id: 'Kore', note: 'Gentle, calm female' },
   { id: 'Puck', note: 'Playful & lively' },
-  { id: 'Aoede', note: 'Warm & expressive' },
   { id: 'Charon', note: 'Deep & calm' },
   { id: 'Fenrir', note: 'Bold & dramatic' },
-  { id: 'Kore', note: 'Crisp & bright' },
 ];
 
 export interface ServerAiStatus {
@@ -31,6 +31,10 @@ export interface ServerAiStatus {
   liveModel: string;
   persona: AiPersonaId;
   voice: GeminiVoiceName;
+  fallbackConfigured: boolean;
+  fallbackKeyHint: string;
+  fallbackBaseUrl: string;
+  fallbackModel: string;
 }
 
 export interface LiveTranscriptItem {

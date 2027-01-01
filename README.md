@@ -75,6 +75,17 @@ Zero lag for drawing (everything tracks locally on your GPU), paired with a real
 - **4 Sizes:** `small`, `medium`, `large`, `hero`.
 - Also includes a manual inline **`Text`** input box in the bottom bar.
 
+### 8. Gesture Physics & Gravity Sandbox (`Doctor Strange Mode` + `physics_control` Tool)
+- Custom 60 FPS rigid-body-style physics engine (`src/physics/physicsEngine.ts`) — any hand-drawn stroke, voice shape, or morphed shape **falls, spins, collides, and bounces** with sparks & SFX!
+- **Hand Forces:** `Pinch` = grab & fling with tractor tether, `Open Palm` = repulsor Force Push wave, `Fist` = telekinetic magnet pull, **`Two Hands`** = swirling **Doctor Strange Black Hole** (pull hands apart fast for a **Supernova Explosion!**).
+- **3 Gravity Presets:** `Earth G`, `Zero-G`, and `Anti-G`, plus `Drop 3` and `Boom` quick controls.
+- **Voice Commands:** *"Physics mode on karo aur 5 golden stars gira do!"*, *"Zero gravity kar do!"*, *"Supernova blast!"*.
+
+### 9. Auto-Failover AI Router (`FreeLLMAPI` / `OmniRoute` / OpenAI-Compatible `/v1`)
+- Optional server-side failover endpoint in `server/relay.mjs` + `LiveAiDrawer.tsx` (`FALLBACK_BASE_URL`, `FALLBACK_API_KEY`, `FALLBACK_MODEL`).
+- If Gemini returns a rate limit (`429`) / error or is unset, **`React`** and **`Scan Object`** automatically fail over to any OpenAI-compatible router (**[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi)**, **[OmniRoute](https://github.com/ChrisCompton/omniroute)**, OpenRouter, Groq, or local Ollama).
+- *Note: Full-duplex voice (`Go Live`) uses Gemini's direct `BidiGenerateContent` WebSocket locked to the consistent soft female **`Aoede`** voice (`temperature: 0.55`).*
+
 ---
 
 ## 🏗️ Architecture
@@ -259,7 +270,9 @@ air-magic-ai/
 - [x] Phase 3: Gemini Live Duplex Voice + 1 FPS Video + Vision Snapshot Reactions
 - [x] Voice-to-Shape (`draw_shape`), AR Object Scanner (`label_object`), Neon Typewriter Text (`write_text`)
 - [x] 12 Neon Colors + Custom Hex Picker & Real-Time Shape Morphing (`morph_shape`)
-- [ ] **Next:** Gesture Physics & Gravity Sandbox (*Doctor Strange Mode* — falling/bouncing shapes, pinch grab & throw, open-palm force push, two-hand black hole!)
+- [x] **Doctor Strange Mode:** Gesture Physics & Gravity Sandbox (`Earth G / Zero-G / Anti-G`, grab/throw, force push, fist pull, 2-hand black hole & supernova!)
+- [x] Consistent soft female voice lock (`Aoede`, `temperature: 0.55`) & VisionOS-style clean Studio UI
+- [x] Optional OpenAI-compatible Auto-Failover Router (`FreeLLMAPI` / `OmniRoute` / `/v1`)
 - [ ] Built-in Reel/Video Recorder (`.webm` / `.mp4` with mic + AI voice + FX)
 - [ ] 3D VRM Avatar Companion sync & landmark-locked AR accessories
 

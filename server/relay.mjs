@@ -53,6 +53,9 @@ function saveDotEnv(rootDir, state) {
     `GEMINI_LIVE_MODEL=${state.liveModel}`,
     `GEMINI_PERSONA=${state.persona}`,
     `GEMINI_VOICE=${state.voice}`,
+    `FALLBACK_BASE_URL=${state.fallbackBaseUrl}`,
+    `FALLBACK_API_KEY=${state.fallbackApiKey}`,
+    `FALLBACK_MODEL=${state.fallbackModel}`,
     '',
   ];
   fs.writeFileSync(envPath, lines.join('\n'), 'utf8');
@@ -287,6 +290,120 @@ async function callGeminiScanObject({ apiKey, model, imageDataUrl }) {
   throw new Error(lastError);
 }
 
+function normalizeBaseUrl(raw) {
+  return String(raw || '').trim().replace(/\/+$/, '');
+}
+
+async function callOpenAiCompatibleChat({ baseUrl, apiKey, model, systemPrompt, userPrompt, imageDataUrl }) {
+  const cleanBase = normalizeBaseUrl(baseUrl);
+  if (!cleanBase) throw new Error('Fallback Base URL not set');
+  const endpoint = cleanBase.endsWith('/chat/completions')
+    ? cleanBase
+    : `${cleanBase}/chat/completions`;
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const content = imageDataUrl
+    ? [
+        { type: 'text', text: userPrompt },
+        { type: 'image_url', image_url: { url: imageDataUrl } },
+      ]
+    : userPrompt;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: model || 'auto',
+      temperature: 0.7,
+      max_tokens: 220,
+      messages: [
+        ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+        { role: 'user', content },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Fallback (${cleanBase}) HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  const msg = data?.choices?.[0]?.message?.content;
+  const text = Array.isArray(msg)
+    ? msg.map((part) => (typeof part === 'string' ? part : part?.text || '')).join('')
+    : String(msg || '');
+  return {
+    modelUsed: data?.model || model || 'fallback-router',
+    text: text.trim(),
+  };
+}
+
+async function callFallbackVision({ baseUrl, apiKey, model, imageDataUrl, strokesSummary, eyeSummary, persona }) {
+  const sysPrompt = PERSONA_PROMPTS[persona] ?? PERSONA_PROMPTS.roast;
+  const userPrompt = [
+    'Look at this live webcam snapshot containing the user and their glowing air-drawn strokes.',
+    `Stroke telemetry: ${strokesSummary || 'Unknown strokes'}.`,
+    `Face/eye telemetry: ${eyeSummary || 'Normal'}.`,
+    'Respond ONLY as valid JSON:',
+    '{"shapeGuess":"2-4 word guess","comment":"1-2 playful Hinglish sentences","vibeEmoji":"single emoji","suggestedPresetId":"cyan|blue|violet|magenta|red|orange|gold|lime|emerald|teal|white|prism"}',
+  ].join('\n');
+
+  const out = await callOpenAiCompatibleChat({
+    baseUrl,
+    apiKey,
+    model,
+    systemPrompt: sysPrompt,
+    userPrompt,
+    imageDataUrl,
+  });
+  const parsed = extractJsonObject(out.text);
+  if (parsed && parsed.comment) {
+    return {
+      modelUsed: `fallback:${out.modelUsed}`,
+      shapeGuess: String(parsed.shapeGuess || 'Air Doodle').slice(0, 48),
+      comment: String(parsed.comment).slice(0, 320),
+      vibeEmoji: String(parsed.vibeEmoji || '✨').slice(0, 4),
+      suggestedPresetId: String(parsed.suggestedPresetId || ''),
+    };
+  }
+  return {
+    modelUsed: `fallback:${out.modelUsed}`,
+    shapeGuess: 'Live Reaction',
+    comment: out.text.slice(0, 280) || 'Mast vibe hai! Ek aur stroke draw karo.',
+    vibeEmoji: '✨',
+    suggestedPresetId: '',
+  };
+}
+
+async function callFallbackScanObject({ baseUrl, apiKey, model, imageDataUrl }) {
+  const prompt = [
+    'Identify the MAIN physical object the user is holding up toward the camera in this frame.',
+    'Return ONLY valid JSON:',
+    '{"name":"1-3 word object name","category":"1-2 word category","funNote":"short witty Hinglish note max 7 words","color":"cyan|blue|violet|magenta|red|orange|gold|lime|emerald|teal|white|prism","x":0.5,"y":0.45}',
+  ].join('\n');
+
+  const out = await callOpenAiCompatibleChat({
+    baseUrl,
+    apiKey,
+    model,
+    systemPrompt: '',
+    userPrompt: prompt,
+    imageDataUrl,
+  });
+  const parsed = extractJsonObject(out.text) || {};
+  return {
+    modelUsed: `fallback:${out.modelUsed}`,
+    name: String(parsed.name || 'Object').slice(0, 32),
+    category: String(parsed.category || '').slice(0, 24),
+    funNote: String(parsed.funNote || '').slice(0, 64),
+    color: String(parsed.color || 'cyan'),
+    x: typeof parsed.x === 'number' ? Math.max(0.14, Math.min(0.86, parsed.x)) : 0.5,
+    y: typeof parsed.y === 'number' ? Math.max(0.16, Math.min(0.82, parsed.y)) : 0.46,
+  };
+}
+
 export function attachGeminiRelay(viteServer) {
   const rootDir = viteServer.config.root || process.cwd();
   const diskEnv = loadDotEnv(rootDir);
@@ -310,21 +427,30 @@ export function attachGeminiRelay(viteServer) {
       : 'roast',
     voice: diskEnv.GEMINI_VOICE && VALID_VOICES.has(diskEnv.GEMINI_VOICE)
       ? diskEnv.GEMINI_VOICE
-      : 'Puck',
+      : 'Aoede',
+    fallbackBaseUrl: normalizeBaseUrl(process.env.FALLBACK_BASE_URL || diskEnv.FALLBACK_BASE_URL || ''),
+    fallbackApiKey: process.env.FALLBACK_API_KEY || diskEnv.FALLBACK_API_KEY || '',
+    fallbackModel: process.env.FALLBACK_MODEL || diskEnv.FALLBACK_MODEL || '',
   };
+
+  const buildStatusPayload = () => ({
+    configured: Boolean(state.apiKey),
+    keyHint: maskKey(state.apiKey),
+    visionModel: state.visionModel,
+    liveModel: state.liveModel,
+    persona: state.persona,
+    voice: state.voice,
+    fallbackConfigured: Boolean(state.fallbackBaseUrl),
+    fallbackKeyHint: maskKey(state.fallbackApiKey),
+    fallbackBaseUrl: state.fallbackBaseUrl,
+    fallbackModel: state.fallbackModel,
+  });
 
   viteServer.middlewares.use(async (req, res, next) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
 
     if (reqUrl.pathname === '/api/status' && req.method === 'GET') {
-      return sendJson(res, 200, {
-        configured: Boolean(state.apiKey),
-        keyHint: maskKey(state.apiKey),
-        visionModel: state.visionModel,
-        liveModel: state.liveModel,
-        persona: state.persona,
-        voice: state.voice,
-      });
+      return sendJson(res, 200, buildStatusPayload());
     }
 
     if (reqUrl.pathname === '/api/config' && req.method === 'POST') {
@@ -345,24 +471,37 @@ export function attachGeminiRelay(viteServer) {
         if (typeof body.voice === 'string' && VALID_VOICES.has(body.voice)) {
           state.voice = body.voice;
         }
+        if (typeof body.fallbackBaseUrl === 'string') {
+          state.fallbackBaseUrl = normalizeBaseUrl(body.fallbackBaseUrl);
+        }
+        if (typeof body.fallbackApiKey === 'string' && body.fallbackApiKey.trim()) {
+          state.fallbackApiKey = body.fallbackApiKey.trim();
+        }
+        if (typeof body.fallbackModel === 'string') {
+          state.fallbackModel = body.fallbackModel.trim();
+        }
         if (body.persist !== false) {
           saveDotEnv(rootDir, state);
         }
-        return sendJson(res, 200, {
-          ok: true,
-          configured: Boolean(state.apiKey),
-          keyHint: maskKey(state.apiKey),
-          visionModel: state.visionModel,
-          liveModel: state.liveModel,
-          persona: state.persona,
-          voice: state.voice,
-        });
+        return sendJson(res, 200, { ok: true, ...buildStatusPayload() });
       } catch (err) {
         return sendJson(res, 400, {
           ok: false,
           error: err instanceof Error ? err.message : 'Invalid config payload',
         });
       }
+    }
+
+    if (reqUrl.pathname === '/api/config/fallback-key' && req.method === 'DELETE') {
+      state.fallbackApiKey = '';
+      state.fallbackBaseUrl = '';
+      state.fallbackModel = '';
+      try {
+        saveDotEnv(rootDir, state);
+      } catch {
+        // ignore
+      }
+      return sendJson(res, 200, { ok: true, ...buildStatusPayload() });
     }
 
     if (reqUrl.pathname === '/api/config/key' && req.method === 'DELETE') {
@@ -412,20 +551,34 @@ export function attachGeminiRelay(viteServer) {
     }
 
     if (reqUrl.pathname === '/api/scan-object' && req.method === 'POST') {
-      if (!state.apiKey) {
+      if (!state.apiKey && !state.fallbackBaseUrl) {
         return sendJson(res, 401, {
           error: 'API_KEY_MISSING',
-          message: 'Gemini API key set nahi hai. Setup AI me apni key add karo.',
+          message: 'Gemini ya Fallback Router URL set nahi hai. Setup AI me key add karo.',
         });
       }
       try {
         const body = await readJsonBody(req);
-        const result = await callGeminiScanObject({
-          apiKey: state.apiKey,
-          model: body.model || state.visionModel,
+        if (state.apiKey) {
+          try {
+            const result = await callGeminiScanObject({
+              apiKey: state.apiKey,
+              model: body.model || state.visionModel,
+              imageDataUrl: body.imageDataUrl,
+            });
+            return sendJson(res, 200, { ok: true, ...result });
+          } catch (gemErr) {
+            if (!state.fallbackBaseUrl) throw gemErr;
+            console.warn('[relay] Gemini scan failed, auto-failing over to fallback router:', gemErr.message);
+          }
+        }
+        const fbResult = await callFallbackScanObject({
+          baseUrl: state.fallbackBaseUrl,
+          apiKey: state.fallbackApiKey,
+          model: state.fallbackModel,
           imageDataUrl: body.imageDataUrl,
         });
-        return sendJson(res, 200, { ok: true, ...result });
+        return sendJson(res, 200, { ok: true, ...fbResult });
       } catch (err) {
         return sendJson(res, 502, {
           ok: false,
@@ -435,27 +588,45 @@ export function attachGeminiRelay(viteServer) {
     }
 
     if (reqUrl.pathname === '/api/react' && req.method === 'POST') {
-      if (!state.apiKey) {
+      if (!state.apiKey && !state.fallbackBaseUrl) {
         return sendJson(res, 401, {
           error: 'API_KEY_MISSING',
-          message: 'Gemini API key set nahi hai. Live AI panel me apni key add karo.',
+          message: 'Gemini ya Fallback Router URL set nahi hai. Live AI panel me apni key add karo.',
         });
       }
       try {
         const body = await readJsonBody(req);
-        const result = await callGeminiVision({
-          apiKey: state.apiKey,
-          model: body.model || state.visionModel,
+        const persona = body.persona && PERSONA_PROMPTS[body.persona] ? body.persona : state.persona;
+        if (state.apiKey) {
+          try {
+            const result = await callGeminiVision({
+              apiKey: state.apiKey,
+              model: body.model || state.visionModel,
+              imageDataUrl: body.imageDataUrl,
+              strokesSummary: body.strokesSummary,
+              eyeSummary: body.eyeSummary,
+              persona,
+            });
+            return sendJson(res, 200, { ok: true, ...result });
+          } catch (gemErr) {
+            if (!state.fallbackBaseUrl) throw gemErr;
+            console.warn('[relay] Gemini react failed, auto-failing over to fallback router:', gemErr.message);
+          }
+        }
+        const fbResult = await callFallbackVision({
+          baseUrl: state.fallbackBaseUrl,
+          apiKey: state.fallbackApiKey,
+          model: state.fallbackModel,
           imageDataUrl: body.imageDataUrl,
           strokesSummary: body.strokesSummary,
           eyeSummary: body.eyeSummary,
-          persona: body.persona && PERSONA_PROMPTS[body.persona] ? body.persona : state.persona,
+          persona,
         });
-        return sendJson(res, 200, { ok: true, ...result });
+        return sendJson(res, 200, { ok: true, ...fbResult });
       } catch (err) {
         return sendJson(res, 502, {
           ok: false,
-          error: err instanceof Error ? err.message : 'Gemini API call failed',
+          error: err instanceof Error ? err.message : 'AI reaction call failed',
         });
       }
     }
@@ -552,6 +723,7 @@ export function attachGeminiRelay(viteServer) {
           model: modelName,
           generationConfig: {
             responseModalities: ['AUDIO'],
+            temperature: 0.55,
             speechConfig: {
               voiceConfig: {
                 prebuiltVoiceConfig: {
@@ -563,7 +735,7 @@ export function attachGeminiRelay(viteServer) {
           systemInstruction: {
             parts: [
               {
-                text: `${PERSONA_PROMPTS[persona]}\nYou are connected to a LIVE webcam + glowing air-canvas stream! You receive 1 FPS composited video frames, the user's voice, and occasional [LIVE EVENT] notes describing hand gestures or eye winks/smiles.\nIMPORTANT TOOL ABILITIES (NEVER say you cannot draw, morph, or write text on screen!):\n1. SHAPE DRAWING: Whenever the user asks you (in Hindi, Hinglish, or English) to draw/make/create ANY shape or doodle on screen (e.g., "dil bana", "circle draw kar", "ek star bana", "ek ghar bana", "lightning", "portal", "rocket", "sword", "cat", etc.), IMMEDIATELY call draw_shape! If the user asks to clear/wipe/erase the screen, call clear_canvas.\n2. REAL-TIME SHAPE MORPHING: Whenever the user asks to turn/change/convert/morph an existing shape into another shape (e.g., "circle ko heart bana do", "isko star me badal do", "morph into a crown", "change it to infinity"), IMMEDIATELY call morph_shape! Even if the canvas is blank, pass fromShape and toShape so it morphs live before their eyes.\n3. LIVE AR OBJECT SCANNER: Whenever the user holds up ANY physical object toward the camera (like a pen, phone, bottle, mug, keys, watch, glasses, notebook, mouse, headphones, remote, etc.) OR asks "ye kya hai?" / "what is this?" / "iska naam dikhao", IMMEDIATELY call label_object with the clean short object name (e.g., "Pen", "Water Bottle", "Smartphone") and its approximate normalized (x, y) center position in the frame!\n4. NEON TEXT WRITER: You CAN write ANY text on screen! Whenever the user asks you to write, type, print, or display ANY word, name, heading, quote, or message on screen (e.g., "hello likh do", "mera naam likh", "welcome likho"), IMMEDIATELY call write_text!\nAlways reply directly in spoken Hinglish only — never output internal thoughts, reasoning notes, or markdown headings.`,
+                text: `${PERSONA_PROMPTS[persona]}\nVOICE & TONE LOCK (VERY IMPORTANT): Always speak in ONE single consistent, soft, warm, calm, friendly female voice with steady gentle pitch, soft volume energy, and smooth relaxed pacing on EVERY single turn. Never shift accents, never switch vocal persona, never shout, and keep your tone sweet and steady even when teasing or reacting to explosions.\nYou are connected to a LIVE webcam + glowing air-canvas stream! You receive 1 FPS composited video frames, the user's voice, and occasional [LIVE EVENT] notes describing hand gestures or eye winks/smiles.\nIMPORTANT TOOL ABILITIES (NEVER say you cannot draw, morph, run physics, or write text on screen!):\n1. SHAPE DRAWING: Whenever the user asks you (in Hindi, Hinglish, or English) to draw/make/create ANY shape or doodle on screen, IMMEDIATELY call draw_shape! To clear/wipe the screen, call clear_canvas.\n2. REAL-TIME SHAPE MORPHING: Whenever the user asks to turn/change/convert/morph an existing shape into another shape (e.g., "circle ko heart bana do", "isko star me badal do"), IMMEDIATELY call morph_shape!\n3. GESTURE PHYSICS & GRAVITY SANDBOX (Doctor Strange Mode): Whenever the user asks to turn on/off physics, drop bouncing shapes ("5 golden stars gira do", "rain hearts"), switch gravity ("zero gravity", "anti gravity", "normal gravity"), or explode shapes ("supernova blast"), IMMEDIATELY call physics_control!\n4. LIVE AR OBJECT SCANNER: Whenever the user holds up ANY physical object toward the camera (pen, phone, bottle, mug, keys, watch, glasses, etc.) OR asks "ye kya hai?" / "iska naam dikhao", IMMEDIATELY call label_object!\n5. NEON TEXT WRITER: Whenever the user asks you to write/type/display ANY word, name, heading, or quote on screen, IMMEDIATELY call write_text!\nAlways reply directly in spoken Hinglish only — never output internal thoughts, reasoning notes, or markdown headings.`,
               },
             ],
           },
@@ -724,6 +896,34 @@ export function attachGeminiRelay(viteServer) {
                       },
                     },
                     required: ['toShape'],
+                  },
+                },
+                {
+                  name: 'physics_control',
+                  description:
+                    'Controls the Doctor Strange Gesture Physics & Gravity Sandbox: turn physics on/off, drop bouncing glowing shapes, switch gravity (earth/zero/anti), or trigger a supernova blast.',
+                  parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                      action: {
+                        type: 'STRING',
+                        description:
+                          'One of: enable, disable, drop_shapes, earth_g, zero_g, anti_g, explode.',
+                      },
+                      shape: {
+                        type: 'STRING',
+                        description: 'Optional shape to drop (star, heart, circle, diamond, portal, lightning, triangle, crown).',
+                      },
+                      count: {
+                        type: 'NUMBER',
+                        description: 'Optional number of shapes to drop (1 to 8). Default 4.',
+                      },
+                      color: {
+                        type: 'STRING',
+                        description: 'Optional color: cyan, blue, violet, magenta, red, orange, gold, lime, emerald, teal, white, prism, or hex.',
+                      },
+                    },
+                    required: ['action'],
                   },
                 },
                 {

@@ -39,8 +39,12 @@ interface LiveAiDrawerProps {
     liveModel: string;
     persona: AiPersonaId;
     voice: GeminiVoiceName;
+    fallbackBaseUrl?: string;
+    fallbackApiKey?: string;
+    fallbackModel?: string;
   }) => Promise<boolean>;
   onClearKey: () => Promise<void>;
+  onClearFallback: () => Promise<void>;
   onToggleLive: () => void;
   onToggleMicMute: () => void;
 }
@@ -59,6 +63,7 @@ export function LiveAiDrawer({
   transcripts,
   onSaveConfig,
   onClearKey,
+  onClearFallback,
   onToggleLive,
   onToggleMicMute,
 }: LiveAiDrawerProps) {
@@ -67,6 +72,9 @@ export function LiveAiDrawer({
   const [liveModel, setLiveModel] = useState(status.liveModel);
   const [persona, setPersona] = useState<AiPersonaId>(status.persona);
   const [voice, setVoice] = useState<GeminiVoiceName>(status.voice);
+  const [fallbackBaseUrl, setFallbackBaseUrl] = useState(status.fallbackBaseUrl);
+  const [fallbackApiKeyInput, setFallbackApiKeyInput] = useState('');
+  const [fallbackModel, setFallbackModel] = useState(status.fallbackModel);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -159,9 +167,19 @@ export function LiveAiDrawer({
     setLiveModel(status.liveModel);
     setPersona(status.persona);
     setVoice(status.voice);
+    setFallbackBaseUrl(status.fallbackBaseUrl);
+    setFallbackModel(status.fallbackModel);
     void refreshMics();
     return () => stopMicTest();
-  }, [open, status.visionModel, status.liveModel, status.persona, status.voice]);
+  }, [
+    open,
+    status.visionModel,
+    status.liveModel,
+    status.persona,
+    status.voice,
+    status.fallbackBaseUrl,
+    status.fallbackModel,
+  ]);
 
   if (!open) return null;
 
@@ -174,10 +192,14 @@ export function LiveAiDrawer({
       liveModel: liveModel.trim() || 'gemini-3.8-live',
       persona,
       voice,
+      fallbackBaseUrl: fallbackBaseUrl.trim(),
+      fallbackApiKey: fallbackApiKeyInput.trim() || undefined,
+      fallbackModel: fallbackModel.trim(),
     });
     setSaving(false);
     if (ok) {
       setApiKeyInput('');
+      setFallbackApiKeyInput('');
       setSavedMsg('Saved locally (.env, gitignored)');
       window.setTimeout(() => setSavedMsg(''), 2500);
     } else {
@@ -393,6 +415,53 @@ export function LiveAiDrawer({
                 onChange={(e) => setLiveModel(e.target.value)}
               />
             </label>
+          </div>
+        </div>
+
+        {/* Optional Auto-Failover AI Router (FreeLLMAPI / OmniRoute / /v1) */}
+        <div className="drawer-section">
+          <div className="section-label-row">
+            <span className="section-label">Auto-Failover Router (/v1)</span>
+            {status.fallbackConfigured && (
+              <button
+                className="icon-btn danger"
+                onClick={() => void onClearFallback()}
+                title="Clear fallback router"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+          <div className="live-detail">
+            Optional: FreeLLMAPI, OmniRoute, OpenRouter, Groq ya Ollama URL daalo — Gemini rate
+            limit hone pe <strong>React</strong> &amp; <strong>Scan</strong> auto-failover ho
+            jaayenge!
+          </div>
+          <input
+            className="drawer-input mono"
+            placeholder="http://127.0.0.1:8080/v1 (FreeLLMAPI / OmniRoute)"
+            value={fallbackBaseUrl}
+            onChange={(e) => setFallbackBaseUrl(e.target.value)}
+          />
+          <div className="model-grid">
+            <input
+              type="password"
+              className="drawer-input mono"
+              placeholder={
+                status.fallbackKeyHint
+                  ? `Fallback Key (${status.fallbackKeyHint}) — replace...`
+                  : 'Fallback API Key (optional for local)'
+              }
+              value={fallbackApiKeyInput}
+              onChange={(e) => setFallbackApiKeyInput(e.target.value)}
+              autoComplete="off"
+            />
+            <input
+              className="drawer-input mono"
+              placeholder="Model (e.g. auto or llama-4-scout / gpt-4o-mini)"
+              value={fallbackModel}
+              onChange={(e) => setFallbackModel(e.target.value)}
+            />
           </div>
         </div>
 
