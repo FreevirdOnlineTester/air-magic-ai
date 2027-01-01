@@ -132,6 +132,8 @@ export interface VisionHudState {
 
 export type CaptionStyleMode = 'kinetic' | 'subtitle' | 'typewriter' | 'off';
 
+export type VoiceOrbMode = 'stage' | 'corner' | 'off';
+
 export interface AppSettings {
   showSkeleton: boolean;
   showGazeReticle: boolean;
@@ -142,4 +144,5 @@ export interface AppSettings {
   autoReact: boolean;
   mirrorCamera: boolean;
   captionStyle: CaptionStyleMode;
+  orbMode: VoiceOrbMode;
 }

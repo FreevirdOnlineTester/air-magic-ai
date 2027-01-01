@@ -13,6 +13,7 @@ export interface GeminiLiveCallbacks {
   onTranscript: (item: LiveTranscriptItem) => void;
   onLiveCaption?: (text: string, isFinal: boolean) => void;
   onAiSpeakingChange: (speaking: boolean) => void;
+  onAiLevel?: (level: number) => void;
   onMicLevel?: (level: number) => void;
   onToolCall?: (call: LiveToolCall) => { ok: boolean; message: string };
 }
@@ -77,6 +78,8 @@ export class GeminiLiveClient {
   private micStream: MediaStream | null = null;
   private inputCtx: AudioContext | null = null;
   private outputCtx: AudioContext | null = null;
+  private outputAnalyser: AnalyserNode | null = null;
+  private aiLevelTimer: number | null = null;
   private processor: ScriptProcessorNode | null = null;
   private videoTimer: number | null = null;
   private nextPlayTime = 0;
@@ -439,6 +442,25 @@ export class GeminiLiveClient {
     if (!this.outputCtx) {
       this.outputCtx = new AudioCtx({ sampleRate: 24000 });
       this.nextPlayTime = this.outputCtx.currentTime;
+      const analyser = this.outputCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.connect(this.outputCtx.destination);
+      this.outputAnalyser = analyser;
+
+      const dataBuf = new Float32Array(analyser.fftSize);
+      if (this.aiLevelTimer !== null) window.clearInterval(this.aiLevelTimer);
+      this.aiLevelTimer = window.setInterval(() => {
+        if (!this.outputAnalyser || this.activeSources.size === 0) {
+          this.callbacks.onAiLevel?.(0);
+          return;
+        }
+        this.outputAnalyser.getFloatTimeDomainData(dataBuf);
+        let sum = 0;
+        for (let i = 0; i < dataBuf.length; i++) sum += dataBuf[i] * dataBuf[i];
+        const rms = Math.sqrt(sum / dataBuf.length);
+        this.callbacks.onAiLevel?.(Math.min(1, rms * 5.4));
+      }, 40);
     }
     if (this.outputCtx.state === 'suspended') {
       void this.outputCtx.resume();
@@ -450,7 +472,11 @@ export class GeminiLiveClient {
 
     const src = this.outputCtx.createBufferSource();
     src.buffer = buffer;
-    src.connect(this.outputCtx.destination);
+    if (this.outputAnalyser) {
+      src.connect(this.outputAnalyser);
+    } else {
+      src.connect(this.outputCtx.destination);
+    }
 
     const startAt = Math.max(this.outputCtx.currentTime + 0.02, this.nextPlayTime);
     src.start(startAt);
@@ -505,11 +531,17 @@ export class GeminiLiveClient {
       void this.inputCtx.close();
       this.inputCtx = null;
     }
+    if (this.aiLevelTimer !== null) {
+      window.clearInterval(this.aiLevelTimer);
+      this.aiLevelTimer = null;
+    }
+    this.outputAnalyser = null;
     if (this.outputCtx) {
       void this.outputCtx.close();
       this.outputCtx = null;
     }
     this.frameCanvas.width = 640;
+    this.callbacks.onAiLevel?.(0);
     this.callbacks.onMicLevel?.(0);
   }
 }

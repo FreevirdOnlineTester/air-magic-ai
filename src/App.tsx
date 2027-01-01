@@ -73,6 +73,7 @@ import {
   type ActiveFaceFilter,
   type FaceFilterId,
 } from './canvas/faceFilters';
+import { drawSkyVoiceOrb } from './canvas/voiceOrb';
 import { LiveAiDrawer } from './components/LiveAiDrawer';
 import {
   createBodyFromStroke,
@@ -98,6 +99,7 @@ import {
   type ReactionMessage,
   type Stroke,
   type VisionHudState,
+  type VoiceOrbMode,
 } from './types';
 import { analyzeFaceAndEyes, classifyHandGesture, getPinchDistance } from './vision/gestureEngine';
 import { PointOneEuroFilter } from './vision/oneEuroFilter';
@@ -135,9 +137,9 @@ const INITIAL_HUD: VisionHudState = {
 const DEFAULT_AI_STATUS: ServerAiStatus = {
   configured: false,
   keyHint: '',
-  visionModel: 'gemini-flash-latest',
+  visionModel: 'gemini-flash-lite-latest',
   liveModel: 'gemini-3.8-live',
-  persona: 'roast',
+  persona: 'sky',
   voice: 'Aoede',
   fallbackConfigured: false,
   fallbackKeyHint: '',
@@ -181,6 +183,9 @@ export default function App() {
   const objectLabelsRef = useRef<ObjectLabel[]>([]);
   const floatingTextsRef = useRef<FloatingText[]>([]);
   const liveCaptionRef = useRef<LiveKineticCaption | null>(null);
+  const micLevelRef = useRef(0);
+  const aiLevelRef = useRef(0);
+  const aiSpeakingRef = useRef(false);
   const faceFiltersRef = useRef<ActiveFaceFilter[]>([]);
   const lastFaceLandmarksRef = useRef<NormalizedLandmark[] | null>(null);
   const physicsEnabledRef = useRef(false);
@@ -256,6 +261,7 @@ export default function App() {
     autoReact: true,
     mirrorCamera: true,
     captionStyle: 'kinetic',
+    orbMode: 'stage',
   });
 
   const settingsRef = useRef(settings);
@@ -318,9 +324,14 @@ export default function App() {
         };
       },
       onAiSpeakingChange: (speaking) => {
+        aiSpeakingRef.current = speaking;
         setAiSpeaking(speaking);
       },
+      onAiLevel: (level) => {
+        aiLevelRef.current = level;
+      },
       onMicLevel: (level) => {
+        micLevelRef.current = level;
         setMicLevel(level);
       },
       onToolCall: (call) => toolHandlerRef.current(call),
@@ -1812,6 +1823,27 @@ export default function App() {
         drawObjectLabels(fxCtx, objectLabelsRef.current, width, height, now);
       }
 
+      // Draw OpenAI "Sky" inspired audio-reactive liquid voice orb when Live is active
+      if ((liveStateRef.current === 'live' || liveStateRef.current === 'connecting') && s.orbMode !== 'off') {
+        const orbR = s.orbMode === 'corner' ? 30 : 48;
+        const orbX = s.orbMode === 'corner' ? width - 64 : width * 0.5;
+        const orbY = s.orbMode === 'corner' ? height - 118 : height - 142;
+        drawSkyVoiceOrb(fxCtx, {
+          x: orbX,
+          y: orbY,
+          baseRadius: orbR,
+          mode:
+            liveStateRef.current === 'connecting'
+              ? 'connecting'
+              : aiSpeakingRef.current
+                ? 'speaking'
+                : 'listening',
+          micLevel: micLevelRef.current,
+          aiLevel: aiLevelRef.current,
+          nowMs: now,
+        });
+      }
+
       // Render creative live kinetic voice subtitles synced to Aoede's speech
       if (liveCaptionRef.current && s.captionStyle !== 'off') {
         drawKineticCaption(
@@ -2373,6 +2405,19 @@ export default function App() {
                   >
                     <span className="menu-row-left"><Type size={13} /> Live Captions</span>
                     <span className="menu-state">{settings.captionStyle.toUpperCase()}</span>
+                  </button>
+                  <button
+                    className={`menu-row ${settings.orbMode !== 'off' ? 'on' : ''}`}
+                    onClick={() => {
+                      const order: VoiceOrbMode[] = ['stage', 'corner', 'off'];
+                      setSettings((s) => ({
+                        ...s,
+                        orbMode: order[(order.indexOf(s.orbMode) + 1) % order.length],
+                      }));
+                    }}
+                  >
+                    <span className="menu-row-left"><Sparkles size={13} /> Sky Voice Orb</span>
+                    <span className="menu-state">{settings.orbMode.toUpperCase()}</span>
                   </button>
                 </div>
               )}

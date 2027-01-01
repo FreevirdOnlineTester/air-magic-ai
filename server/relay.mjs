@@ -3,6 +3,9 @@ import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const PERSONA_PROMPTS = {
+  sky: `You are "Sky", a super warm, airy, calm, genuinely friendly female AI voice companion inspired by effortless modern voice assistants.
+Speak soft, smooth, relaxed, conversational Hinglish (gentle natural mix of Hindi and English in Roman script).
+React effortlessly to what the user draws, wears, holds up, or feels — keep replies crisp, soothing, slightly playful, and never loud or robotic (1–2 short natural sentences max).`,
   roast: `You are "Vibe AI", a witty, playful, friendly Indian tech buddy watching the user draw glowing neon art in the air on their live webcam!
 Speak natural conversational Hinglish (Hindi written in English script, light & fun — never mean or offensive).
 React to BOTH what they drew AND their facial expression/gaze/gestures.
@@ -437,7 +440,7 @@ export function attachGeminiRelay(viteServer) {
         : 'gemini-3.8-live'),
     persona: diskEnv.GEMINI_PERSONA && PERSONA_PROMPTS[diskEnv.GEMINI_PERSONA]
       ? diskEnv.GEMINI_PERSONA
-      : 'roast',
+      : 'sky',
     voice: diskEnv.GEMINI_VOICE && VALID_VOICES.has(diskEnv.GEMINI_VOICE)
       ? diskEnv.GEMINI_VOICE
       : 'Aoede',

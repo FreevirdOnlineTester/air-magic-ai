@@ -318,23 +318,23 @@ body,
   }
 }
 
-/* Event Toast */
+/* Event Toast (positioned above bottom dock so top-center kinetic voice text stays pure) */
 .event-toast {
   position: absolute;
-  top: 70px;
+  bottom: 86px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
-  padding: 7px 16px;
+  padding: 6px 15px;
   border-radius: 999px;
   background: var(--glass-strong);
   border: 1px solid rgba(56, 248, 255, 0.4);
   backdrop-filter: blur(20px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4), 0 0 20px rgba(56, 248, 255, 0.14);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: #e9fdff;
   pointer-events: none;
   animation: toast-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -343,7 +343,7 @@ body,
 @keyframes toast-pop {
   from {
     opacity: 0;
-    transform: translate(-50%, -8px) scale(0.94);
+    transform: translate(-50%, 8px) scale(0.94);
   }
   to {
     opacity: 1;

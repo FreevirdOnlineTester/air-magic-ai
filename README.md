@@ -92,11 +92,17 @@ Zero lag for drawing (everything tracks locally on your GPU), paired with a real
 - **Stack multiple filters at once**, toggle manually from the **`AR`** popover in the bottom dock, or command by voice (*"Mere sar pe golden crown lagao"*, *"Eyes se laser nikalo!"*, *"Saare filters hata do"*).
 - Exported cleanly inside **`Save PNG`** snapshots!
 
-### 11. Creative Live Kinetic Voice Subtitles (`Live Captions`)
-- Words stream **live word-by-word onto the canvas** directly as **`Aoede`** speaks (`outputTranscription` real-time chunks).
-- **Smart Keyword Color Flair:** `heart/dil/pink` → magenta, `star/crown/gold/halo` → solar gold, `fire/boom/supernova/laser` → ember red/orange, `magic/portal/gravity/morph` → cyan/violet.
-- Active spoken word pops with a **dynamic bounce scale** + dark stroke outline for crisp readability in any room lighting; smoothly fades out ~3s after speaking ends.
-- **3 Switchable Styles** in the `Sliders` menu: **`KINETIC`** (default), **`SUBTITLE`** (frosted lower-third), **`TYPEWRITER`** (monospace HUD + `▌`), or **`OFF`**.
+### 11. Creative Top-Center Editorial Kinetic Subtitles (`Live Captions`)
+- Words stream **live word-by-word at the top center of the stage** directly as **`Aoede` / `Sky`** speaks (`outputTranscription` real-time chunks).
+- **Mixed Editorial Font Pairing:** Regular spoken words in bold **`Syne`** geometric display + emotional/magic keywords (`heart/dil`, `crown/star/gold`, `fire/boom/laser`, `magic/portal/gravity/morph`) dynamically switching into **`Playfair Display` italic serif** with gradient neon glow & tiny floating sparkles!
+- Active spoken word lifts & bounces with a glowing **underline energy bar** beneath a delicate **`─── ✦ AOEDE · LIVE ───`** eyebrow light beam; fades gracefully ~3s after speaking ends.
+- **3 Switchable Styles** in the `Sliders` menu: **`KINETIC`** (default), **`SUBTITLE`** (frosted capsule), **`TYPEWRITER`** (bracketed laser HUD + `▌`), or **`OFF`**.
+
+### 12. OpenAI "Sky"-Inspired Liquid Voice Orb & Soft Persona (`☁️ Sky Soft`)
+- **Dreamy 60 FPS Audio-Reactive Liquid Sphere** (`src/canvas/voiceOrb.ts`) — soft sky-blue, cloud-white & lavender morphing fluid layers with curved glass highlight and rippling outer rings (no boxy borders!).
+- Driven in real time by **both** your microphone level (when listening) and a **24kHz Web Audio `AnalyserNode`** on Gemini's playback audio (when speaking)!
+- **`☁️ Sky Soft` Default Persona** locked to soft female **`Aoede`** (`temperature: 0.55`) for warm, calm, smooth Hinglish conversations.
+- Switch position anytime via `Sliders` menu → **`Sky Voice Orb`** (`STAGE` / `CORNER` / `OFF`).
 
 ---
 
@@ -246,9 +252,10 @@ air-magic-ai/
 │   ├── audio/
 │   │   └── sfx.ts               # Procedural Web Audio sound effects
 │   ├── canvas/
-│   │   ├── canvasRenderer.ts    # Strokes, hand skeleton, iris reticle, AR labels, kinetic subtitles, typewriter text, FX
+│   │   ├── canvasRenderer.ts    # Strokes, hand skeleton, iris reticle, AR labels, top-center kinetic typography, FX
 │   │   ├── faceFilters.ts       # 7 head-tracked AR filters (crown, shades, lasers, halo, horns, cat, cyber HUD)
-│   │   └── shapeGenerator.ts    # 21 vector shapes, color resolver, contour resampler & morph aligner
+│   │   ├── shapeGenerator.ts    # 21 vector shapes, color resolver, contour resampler & morph aligner
+│   │   └── voiceOrb.ts          # Audio-reactive liquid-glass Sky Voice Orb renderer
 │   ├── physics/
 │   │   └── physicsEngine.ts     # 60 FPS rigid-body physics, grab/throw, palm push, fist pull & 2-hand black hole
 │   ├── components/
@@ -289,7 +296,8 @@ air-magic-ai/
 - [x] 12 Neon Colors + Custom Hex Picker & Real-Time Shape Morphing (`morph_shape`)
 - [x] **Doctor Strange Mode:** Gesture Physics & Gravity Sandbox (`Earth G / Zero-G / Anti-G`, grab/throw, force push, fist pull, 2-hand black hole & supernova!)
 - [x] **7 Face-Locked AR Filters & Accessories** (`crown`, `shades`, gaze-aimed `lasers`, `halo`, `horns`, `cat`, `cyber HUD`)
-- [x] **Creative Live Kinetic Voice Subtitles** (`KINETIC / SUBTITLE / TYPEWRITER` synced to `Aoede`)
+- [x] **Creative Top-Center Editorial Kinetic Subtitles** (`Syne` + `Playfair Display` italic, synced to `Aoede`)
+- [x] **OpenAI "Sky"-Inspired Liquid Voice Orb** + `☁️ Sky Soft` default persona + 24kHz `AnalyserNode`
 - [x] Consistent soft female voice lock (`Aoede`, `temperature: 0.55`) & VisionOS-style clean Studio UI
 - [x] Optional OpenAI-compatible Auto-Failover Router (`FreeLLMAPI` / `OmniRoute` / `/v1`)
 - [ ] Built-in Reel/Video Recorder (`.webm` / `.mp4` with mic + AI voice + FX)

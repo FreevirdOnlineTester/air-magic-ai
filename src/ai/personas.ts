@@ -1,4 +1,4 @@
-export type AiPersonaId = 'roast' | 'hype' | 'jarvis' | 'guesser';
+export type AiPersonaId = 'sky' | 'roast' | 'hype' | 'jarvis' | 'guesser';
 
 export type GeminiVoiceName = 'Puck' | 'Aoede' | 'Charon' | 'Fenrir' | 'Kore';
 
@@ -10,6 +10,7 @@ export interface PersonaOption {
 }
 
 export const PERSONA_OPTIONS: PersonaOption[] = [
+  { id: 'sky', name: 'Sky Soft', emoji: '☁️', tagline: 'Warm, airy OpenAI Sky voice vibe' },
   { id: 'roast', name: 'Hinglish Roast', emoji: '😎', tagline: 'Witty dost vibe + funny commentary' },
   { id: 'hype', name: 'Hype Artist', emoji: '🔥', tagline: 'Full energy art director cheering' },
   { id: 'jarvis', name: 'AURA-7 HUD', emoji: '🤖', tagline: 'Calm sci-fi JARVIS telemetry style' },
