@@ -1,10 +1,28 @@
 # ✨ Air Magic AI
 
+<p align="center">
+  <img src="docs/images/hero-banner.jpg" alt="Air Magic AI — Hand tracking, glowing neon portal & iris reticle" width="100%" />
+</p>
+
 **Draw in the air. Talk live with AI. Morph shapes in real time. Scan objects with AR labels.**
 
 Air Magic AI is a **60 FPS browser-native interactive studio** that combines local computer vision (**MediaPipe Hand + Face/Iris Tracking**) with **Gemini Live API** (full-duplex voice, 1 FPS video understanding, and native tool calling).
 
 Zero lag for drawing (everything tracks locally on your GPU), paired with a real-time conversational AI buddy that **sees your face, hears your mic, draws glowing shapes when you speak, morphs them live, writes neon text, and tags objects you hold up to the camera** — in Hindi, Hinglish, or English.
+
+---
+
+## 📸 Showcase
+
+| Air-Canvas & Real-Time Shape Morphing *(concept)* | AR Live Object Scanner *(concept)* |
+| :---: | :---: |
+| <img src="docs/images/air-canvas-morph.jpg" alt="Air drawing a neon heart morphing into a golden star with hand skeleton and iris rings" width="100%" /> | <img src="docs/images/ar-object-scanner.jpg" alt="Holding up a red pen with glowing cyan AR brackets and PEN label" width="100%" /> |
+| *Index-finger drawing, hand skeleton nodes, iris rings & 60 FPS heart → star morph* | *Hold up any object to lock a glowing AR name badge (`PEN`, `Phone`, `Bottle`, etc.)* |
+
+<p align="center">
+  <img src="docs/images/launch-screen.png" alt="Air Magic AI — Live App Launch Screen" width="76%" /><br/>
+  <sub><em>Actual running app launch screen (Phase 3 — MediaPipe 60 FPS + Gemini Live Studio)</em></sub>
+</p>
 
 ---
 
